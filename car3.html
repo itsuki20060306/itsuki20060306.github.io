@@ -49,8 +49,8 @@
   <div id="carPage" class="panelPage active" role="tabpanel">
     <div class="controlRow">
       <label for="speedControl">速度</label>
-      <input id="speedControl" type="range" min="0.5" max="3" step="0.5" value="2">
-      <span id="speedValue">2.0倍</span>
+      <input id="speedControl" type="range" min="0.5" max="3" step="0.5" value="1">
+      <span id="speedValue">1.0倍</span>
     </div>
     <div class="controlRow"><span>現在速度</span><strong id="currentSpeedValue">0 km/h</strong>
     </div>
@@ -106,8 +106,8 @@ sun.position.set(-3000, 6000, 4000);
 sun.castShadow = true;
 scene.add(sun);
 
-// 道路の周囲に広がる地面です。
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(100000, 300000), new THREE.MeshStandardMaterial({ color: 0x668b4e, roughness: 1 }));
+// 道路の周囲に範囲を絞った地面を置き、道路の端を見分けやすくします。
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(16000, 220000), new THREE.MeshStandardMaterial({ color: 0x858b76, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -320;
 ground.receiveShadow = true;
@@ -541,7 +541,7 @@ function draw() {
   // ↑キーでNマーク方向へ前進し、↓キーで減速して停止後は後退します。
   currentSpeedValue.textContent = `${Math.abs(speed * 0.0036).toFixed(1)} km/h`;
   const speedMultiplier = Number(speedControl.value);
-  const maxSpeed = 5555.56 * speedMultiplier;
+  const maxSpeed = 11111.11 * speedMultiplier;
   if (keys.ArrowUp && !keys.KeyQ) speed = Math.min(speed + 900 * speedMultiplier * dt, maxSpeed);
   else if (keys.KeyQ) speed = Math.abs(speed) < 1100 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 1100 * speedMultiplier * dt;
   else if (keys.ArrowDown) speed = Math.max(speed - 1100 * speedMultiplier * dt, -1000 * speedMultiplier);
@@ -554,25 +554,28 @@ function draw() {
   }
   const roadHalfWidth = 2500;
   const roadHalfLength = 100000;
-  const carHalfWidth = 900 * car.scale.x / 2;
-  const carHalfLength = 2000 * car.scale.z / 2;
-  const yawCos = Math.abs(Math.cos(car.rotation.y));
-  const yawSin = Math.abs(Math.sin(car.rotation.y));
-  const extentX = yawCos * carHalfWidth + yawSin * carHalfLength;
-  const extentZ = yawCos * carHalfLength + yawSin * carHalfWidth;
-  const rightOverhang = Math.max(0, car.position.x + extentX - roadHalfWidth);
-  const leftOverhang = Math.max(0, -roadHalfWidth - (car.position.x - extentX));
-  const nearOverhang = Math.max(0, car.position.z + extentZ - roadHalfLength);
-  const farOverhang = Math.max(0, -roadHalfLength - (car.position.z - extentZ));
-  const sideOverhang = Math.max(rightOverhang, leftOverhang);
-  const endOverhang = Math.max(nearOverhang, farOverhang);
-  const sideFallDistance = Math.max(0, sideOverhang - extentX);
-  const endFallDistance = Math.max(0, endOverhang - extentZ);
-  const fallDistance = Math.max(sideFallDistance, endFallDistance);
-  if (fallDistance > 0) falling = true;
-  const fallAngle = Math.min(1.15, 0.15 + fallDistance / Math.max(extentX, extentZ) * 0.8);
-  const targetRoll = falling && sideFallDistance >= endFallDistance ? (rightOverhang >= leftOverhang ? 1 : -1) * fallAngle : 0;
-  const targetPitch = falling && endFallDistance > sideFallDistance ? -Math.sign(car.position.z) * fallAngle : 0;
+  // 各タイヤが道路面に掛かっているか調べ、支えを失ったタイヤ側へ車体を傾けます。
+  car.updateMatrixWorld(true);
+  let supportedLeft = 0;
+  let supportedRight = 0;
+  let supportedFront = 0;
+  let supportedRear = 0;
+  const wheelPosition = new THREE.Vector3();
+  for (const wheel of wheels) {
+    wheel.getWorldPosition(wheelPosition);
+    const hasRoad = Math.abs(wheelPosition.x) <= roadHalfWidth + 110 && Math.abs(wheelPosition.z) <= roadHalfLength + 300;
+    if (!hasRoad) continue;
+    if (wheel.position.x < 0) supportedLeft++; else supportedRight++;
+    if (wheel.position.z > 0) supportedFront++; else supportedRear++;
+  }
+  const supportedWheels = supportedLeft + supportedRight;
+  if (supportedWheels === 0) falling = true;
+  let targetRoll = (supportedRight - supportedLeft) * 0.16;
+  let targetPitch = (supportedRear - supportedFront) * 0.16;
+  if (supportedWheels === 0) {
+    targetRoll = Math.abs(car.position.x) > roadHalfWidth ? Math.sign(car.position.x) * 0.55 : 0;
+    targetPitch = Math.abs(car.position.z) > roadHalfLength ? -Math.sign(car.position.z) * 0.55 : 0;
+  }
   car.rotation.z += (targetRoll - car.rotation.z) * Math.min(1, dt * 2.5);
   car.rotation.x += (targetPitch - car.rotation.x) * Math.min(1, dt * 2.5);
   if (falling) {
