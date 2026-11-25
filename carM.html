@@ -31,6 +31,10 @@
   /* スライダーの横幅を設定します。 */
   #controls input { width: 130px; }
   #controls button.active { background: #d18a16; }
+  #accidentOverlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; pointer-events: none; background: #0005; }
+  #accidentOverlay[hidden] { display: none; }
+  #accidentOverlay span { font: 900 clamp(56px, 11vw, 150px)/1 sans-serif; letter-spacing: .08em; background: linear-gradient(90deg, #ff3030, #ffb52e, #fff333, #39d353, #35b8ff, #a45cff, #ff4fd8, #ff3030); background-size: 300% 100%; color: transparent; background-clip: text; -webkit-background-clip: text; -webkit-text-stroke: 2px #fff; filter: drop-shadow(0 5px 12px #000); animation: rainbowShift 2.5s linear infinite; }
+  @keyframes rainbowShift { to { background-position: 300% 0; } }
   .panelTabs { display: flex; gap: 6px; }
   .panelTabs button { flex: 1; }
   .panelPage { display: none; flex-direction: column; gap: 8px; }
@@ -60,6 +64,7 @@
 <body>
 <!-- キー操作の簡単な案内です。 -->
 <div id="help">↑ 前進　↓ 減速・後退　Q ブレーキ　← → ハンドル　画面ドラッグで視点</div>
+<div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
   <div class="dashboard"><div class="dashTrim"></div></div>
@@ -116,6 +121,7 @@ renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
+let accidentConfirmed = false;
 
 // 空と地面からの環境光、および影を作る太陽光を追加します。
 const ambientLight = new THREE.HemisphereLight(0xffffff, 0x64745a, 2);
@@ -126,7 +132,7 @@ sun.castShadow = true;
 scene.add(sun);
 
 // 道路の中心線を左右に振り、山あいを抜けるカーブを作ります。
-const roadHalfWidth = 3500;
+const roadHalfWidth = 2500;
 const roadHalfLength = 100000;
 const roadSurfaceY = -293;
 const roadCurveAmplitude = 8000;
@@ -464,6 +470,8 @@ renderer.domElement.addEventListener('pointermove', (event) => {
 renderer.domElement.addEventListener('pointerup', () => { isDraggingView = false; });
 renderer.domElement.addEventListener('pointercancel', () => { isDraggingView = false; });
 document.getElementById("resetCarButton").addEventListener("click", () => {
+  accidentConfirmed = false;
+  document.getElementById('accidentOverlay').hidden = true;
   car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
   car.position.y = 234;
   car.rotation.set(0, roadForwardYaw(22000), 0);
@@ -621,6 +629,8 @@ function makeTrafficCar() {
   const vehicleScale = size * (kind === 'bicycle' ? 1 : 1.7);
   vehicle.userData.worldY = kind === 'bicycle' ? 307 * size : (cfg.height * 0.28 + 180) * vehicleScale - 293;
   vehicle.userData.laneOffset = roadHalfWidth - (cfg.width * vehicleScale) / 2 - 120;
+  vehicle.userData.halfWidth = cfg.width * vehicleScale / 2;
+  vehicle.userData.halfLength = cfg.length * vehicleScale / 2;
   vehicle.userData.alongZ = -roadHalfLength + 5000;
   vehicle.position.copy(roadSidePoint(vehicle.userData.alongZ, vehicle.userData.laneOffset));
   vehicle.position.y = vehicle.userData.worldY;
@@ -634,6 +644,10 @@ document.getElementById('trafficSpeed').addEventListener('input', (event) => { d
 // 毎フレーム呼び出され、運転・路面判定・カメラを更新して描画します。
 function draw() {
   requestAnimationFrame(draw);
+  if (accidentConfirmed) {
+    renderer.render(scene, camera);
+    return;
+  }
     const dt = Math.min(clock.getDelta(), 0.05);
   const playerRoadPosition = roadCoordinates(car.position.x, car.position.z);
   for (let index = oncomingCars.length - 1; index >= 0; index--) {
@@ -642,6 +656,18 @@ function draw() {
     vehicle.position.copy(roadSidePoint(vehicle.userData.alongZ, vehicle.userData.laneOffset));
     vehicle.position.y = vehicle.userData.worldY;
     vehicle.rotation.y = roadYaw(vehicle.userData.alongZ);
+    const vehicleRoadPosition = roadCoordinates(vehicle.position.x, vehicle.position.z);
+    const playerHalfWidth = 900 * car.scale.x / 2;
+    const playerHalfLength = 2000 * car.scale.z / 2;
+    if (Math.abs(vehicleRoadPosition.lateral - playerRoadPosition.lateral) <= vehicle.userData.halfWidth + playerHalfWidth
+      && Math.abs(vehicleRoadPosition.alongZ - playerRoadPosition.alongZ) <= vehicle.userData.halfLength + playerHalfLength) {
+      accidentConfirmed = true;
+      speed = 0;
+      for (const key in keys) keys[key] = false;
+      document.getElementById('accidentOverlay').hidden = false;
+      renderer.render(scene, camera);
+      return;
+    }
     if (vehicle.userData.alongZ > roadHalfLength + 1000 || vehicle.userData.alongZ > playerRoadPosition.alongZ + 18000) {
       scene.remove(vehicle);
       oncomingCars.splice(index, 1);
