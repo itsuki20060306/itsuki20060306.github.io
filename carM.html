@@ -436,6 +436,7 @@ macroTab.addEventListener("click", () => showControlPage("macro"));
 let speed = 0;
 let falling = false;
 let fallSpeed = 0;
+let fallDirection = 0;
 let movementYaw = car.rotation.y;
 let cameraYaw = 0;
 let firstPersonView = false;
@@ -478,6 +479,7 @@ document.getElementById("resetCarButton").addEventListener("click", () => {
   speed = 0;
   falling = false;
   fallSpeed = 0;
+  fallDirection = 0;
   movementYaw = roadForwardYaw(22000);
   for (const key in keys) keys[key] = false;
 });
@@ -641,6 +643,12 @@ function makeTrafficCar() {
 document.getElementById('spawnTrafficButton').addEventListener('click', makeTrafficCar);
 document.getElementById('trafficSize').addEventListener('input', (event) => { document.getElementById('trafficSizeValue').textContent = `${Number(event.target.value).toFixed(1)}倍`; });
 document.getElementById('trafficSpeed').addEventListener('input', (event) => { document.getElementById('trafficSpeedValue').textContent = `${event.target.value} km/h`; });
+function confirmAccident() {
+  accidentConfirmed = true;
+  speed = 0;
+  for (const key in keys) keys[key] = false;
+  document.getElementById('accidentOverlay').hidden = false;
+}
 // 毎フレーム呼び出され、運転・路面判定・カメラを更新して描画します。
 function draw() {
   requestAnimationFrame(draw);
@@ -661,10 +669,7 @@ function draw() {
     const playerHalfLength = 2000 * car.scale.z / 2;
     if (Math.abs(vehicleRoadPosition.lateral - playerRoadPosition.lateral) <= vehicle.userData.halfWidth + playerHalfWidth
       && Math.abs(vehicleRoadPosition.alongZ - playerRoadPosition.alongZ) <= vehicle.userData.halfLength + playerHalfLength) {
-      accidentConfirmed = true;
-      speed = 0;
-      for (const key in keys) keys[key] = false;
-      document.getElementById('accidentOverlay').hidden = false;
+      confirmAccident();
       renderer.render(scene, camera);
       return;
     }
@@ -715,12 +720,19 @@ function draw() {
   for (const wheel of wheels) {
     wheel.getWorldPosition(wheelPosition);
     const wheelRoadPosition = roadCoordinates(wheelPosition.x, wheelPosition.z);
-    const hasRoad = Math.abs(wheelRoadPosition.lateral) <= roadHalfWidth + 110 && Math.abs(wheelRoadPosition.alongZ) <= roadHalfLength + 300;
+    const hasRoad = Math.abs(wheelRoadPosition.lateral) <= roadHalfWidth && Math.abs(wheelRoadPosition.alongZ) <= roadHalfLength;
     if (!hasRoad) continue;
     if (wheel.position.x < 0) supportedLeft++; else supportedRight++;
     if (wheel.position.z > 0) supportedFront++; else supportedRear++;
   }
   const supportedWheels = supportedLeft + supportedRight;
+  const carRoadPosition = roadCoordinates(car.position.x, car.position.z);
+  const carHalfWidth = 900 * car.scale.x / 2;
+  if (Math.abs(carRoadPosition.lateral) >= roadHalfWidth + carHalfWidth / 2) {
+    falling = true;
+    fallDirection = Math.sign(carRoadPosition.lateral);
+    for (const key in keys) keys[key] = false;
+  }
   if (supportedWheels === 0) falling = true;
   let targetRoll = (supportedRight - supportedLeft) * 0.16;
   let targetPitch = (supportedRear - supportedFront) * 0.16;
@@ -732,8 +744,19 @@ function draw() {
   car.rotation.z += (targetRoll - car.rotation.z) * Math.min(1, dt * 2.5);
   car.rotation.x += (targetPitch - car.rotation.x) * Math.min(1, dt * 2.5);
   if (falling) {
-    fallSpeed += 1800 * dt;
-    car.position.y -= fallSpeed * dt;
+    if (fallDirection !== 0) {
+      const currentRoadPosition = roadCoordinates(car.position.x, car.position.z);
+      const slidingPosition = roadSidePoint(currentRoadPosition.alongZ, currentRoadPosition.lateral + fallDirection * 700 * dt);
+      car.position.x = slidingPosition.x;
+      car.position.z = slidingPosition.z;
+    }
+    if (supportedWheels === 0) {
+      fallSpeed += 1800 * dt;
+      car.position.y -= fallSpeed * dt;
+    } else {
+      fallSpeed = 0;
+    }
+    if (car.position.y < roadSurfaceY - 800) confirmAccident();
   }
   if (Math.abs(speed) > 5) {
 
@@ -766,6 +789,19 @@ function draw() {
       speed = 0;
     }
   }
+
+  // 道路面がタイヤを支え、車体が路面を突き抜けないよう下側を止めます。
+  car.updateMatrixWorld(true);
+  let roadContactLift = 0;
+  for (const wheel of wheels) {
+    wheel.getWorldPosition(wheelPosition);
+    const wheelRoadPosition = roadCoordinates(wheelPosition.x, wheelPosition.z);
+    const hasRoad = Math.abs(wheelRoadPosition.lateral) <= roadHalfWidth && Math.abs(wheelRoadPosition.alongZ) <= roadHalfLength;
+    if (!hasRoad) continue;
+    const wheelBottom = wheelPosition.y - 180 * car.scale.y;
+    roadContactLift = Math.max(roadContactLift, roadSurfaceY - wheelBottom);
+  }
+  if (roadContactLift > 0) car.position.y += roadContactLift;
 
   // カメラの向きは車のハンドル操作から独立。ボタンで90度ずつ切り替えます。
   if (firstPersonView) {
