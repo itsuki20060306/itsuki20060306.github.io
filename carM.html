@@ -97,6 +97,9 @@
     <div class="controlRow">
       <span>時間帯</span><button id="timeOfDayButton" type="button" aria-pressed="false">夜にする</button>
     </div>
+    <div class="controlRow"><label for="trafficType">対向車</label><select id="trafficType"><option value="car">普通</option><option value="truck">トラック</option><option value="bicycle">自転車</option></select><button id="spawnTrafficButton" type="button">車を発生</button></div>
+    <div class="controlRow"><label for="trafficSize">大きさ</label><input id="trafficSize" type="range" min="0.6" max="1.6" step="0.1" value="1"><span id="trafficSizeValue">1.0倍</span></div>
+    <div class="controlRow"><label for="trafficSpeed">速度</label><input id="trafficSpeed" type="range" min="5" max="72" step="1" value="20"><span id="trafficSpeedValue">20 km/h</span></div>
     <div class="controlRow"><span>ガードレール</span><button id="guardrailToggle" type="button" aria-pressed="true">ガードレールを消す</button></div>
   </div>
 </div>
@@ -258,7 +261,8 @@ for (let z = -99000; z <= 99000; z += 1800) {
 // プレイヤーが操作する車を複数の部品で組み立てる親グループです。
 const car = new THREE.Group();
 scene.add(car);
-car.position.set(roadCenterX(22000), 234, 22000);
+car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
+car.position.y = 234;
 car.scale.setScalar(1.7);
 // Nマークが車の前に来るよう、車体とマークを一緒に180度回転します。
 car.rotation.y = roadForwardYaw(22000);
@@ -460,7 +464,8 @@ renderer.domElement.addEventListener('pointermove', (event) => {
 renderer.domElement.addEventListener('pointerup', () => { isDraggingView = false; });
 renderer.domElement.addEventListener('pointercancel', () => { isDraggingView = false; });
 document.getElementById("resetCarButton").addEventListener("click", () => {
-  car.position.set(roadCenterX(22000), 234, 22000);
+  car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
+  car.position.y = 234;
   car.rotation.set(0, roadForwardYaw(22000), 0);
   speed = 0;
   falling = false;
@@ -548,10 +553,100 @@ leftSignalButton.addEventListener('click', () => setSignal('left'));
 rightSignalButton.addEventListener('click', () => setSignal('right'));
 
 const clock = new THREE.Clock();
+// car3.html と同じ車種・速度設定を使い、対向車線の道路端に出します。
+const oncomingCars = [];
+function makeTrafficCar() {
+  const kind = document.getElementById('trafficType').value;
+  const size = Number(document.getElementById('trafficSize').value);
+  const speed = Number(document.getElementById('trafficSpeed').value) / 0.0036;
+  const configs = {
+    car: { width: 900, height: 400, length: 2000, wheelX: 520, wheelZ: [-620, 650], cabin: true },
+    truck: { width: 1050, height: 550, length: 3000, wheelX: 600, wheelZ: [-1050, 1050], cabin: true },
+    bicycle: { width: 180, height: 1500, length: 1500, wheelX: 0, wheelZ: [-520, 520], cabin: false }
+  };
+  const cfg = configs[kind];
+  const vehicle = new THREE.Group();
+  if (kind !== 'bicycle') {
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, cfg.height, cfg.length), new THREE.MeshStandardMaterial({ color: [0x2878c7, 0xf4c542, 0xeeeeee, 0x38a06c][Math.floor(Math.random() * 4)], roughness: 0.55 }));
+    shell.position.y = -20;
+    shell.castShadow = true;
+    vehicle.add(shell);
+  }
+  if (cfg.cabin) {
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.84, cfg.height * 0.82, cfg.length * 0.52), new THREE.MeshStandardMaterial({ color: 0x383a3d, roughness: 0.65 }));
+    cabin.position.set(0, cfg.height * 0.82, -cfg.length * 0.06);
+    vehicle.add(cabin);
+    if (kind === 'truck') {
+      const cargo = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.92, 850, cfg.length * 0.58), new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.8 }));
+      cargo.position.set(0, 600, -cfg.length * 0.18);
+      cargo.castShadow = true;
+      vehicle.add(cargo);
+    }
+  } else if (kind === 'bicycle') {
+    const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x202124, roughness: 0.9 });
+    for (const z of cfg.wheelZ) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(340, 340, 42, 32), wheelMaterial);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(0, 40, z);
+      vehicle.add(wheel);
+    }
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xd9382b, roughness: 0.55 });
+    const addBar = (a, b, radius = 24) => {
+      const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, start.distanceTo(end), 12), frameMat);
+      bar.position.copy(start).add(end).multiplyScalar(0.5);
+      bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.sub(start).normalize());
+      vehicle.add(bar);
+    };
+    addBar([0, 40, -520], [0, 520, -100]); addBar([0, 520, -100], [0, 40, 520]);
+    addBar([0, 40, -520], [0, 40, 520]); addBar([0, 40, 520], [0, 520, -100]);
+    addBar([0, 520, -100], [0, 650, 180], 18);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(150, 420, 180), new THREE.MeshStandardMaterial({ color: 0x26384a, roughness: 0.8 }));
+    torso.position.set(0, 850, -20); vehicle.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(105, 16, 16), new THREE.MeshStandardMaterial({ color: 0xd8a47c }));
+    head.position.set(0, 1160, 80); vehicle.add(head);
+  }
+  for (const z of (kind === 'bicycle' ? [] : cfg.wheelZ)) {
+    for (const side of (cfg.wheelX ? [-1, 1] : [0])) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(180, 180, 130, 24), tireMaterial);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(side * cfg.wheelX, -cfg.height * 0.28, z);
+      vehicle.add(wheel);
+    }
+  }
+  vehicle.scale.setScalar(size * (kind === 'bicycle' ? 1 : 1.7));
+  vehicle.userData.travelSpeed = speed;
+  vehicle.userData.laneChangeRate = kind === 'truck' ? 1 : kind === 'bicycle' ? 4 : 3;
+  vehicle.userData.kind = kind;
+  const vehicleScale = size * (kind === 'bicycle' ? 1 : 1.7);
+  vehicle.userData.worldY = kind === 'bicycle' ? 307 * size : (cfg.height * 0.28 + 180) * vehicleScale - 293;
+  vehicle.userData.laneOffset = roadHalfWidth - (cfg.width * vehicleScale) / 2 - 120;
+  vehicle.userData.alongZ = -roadHalfLength + 5000;
+  vehicle.position.copy(roadSidePoint(vehicle.userData.alongZ, vehicle.userData.laneOffset));
+  vehicle.position.y = vehicle.userData.worldY;
+  vehicle.rotation.y = roadYaw(vehicle.userData.alongZ);
+  scene.add(vehicle);
+  oncomingCars.push(vehicle);
+}
+document.getElementById('spawnTrafficButton').addEventListener('click', makeTrafficCar);
+document.getElementById('trafficSize').addEventListener('input', (event) => { document.getElementById('trafficSizeValue').textContent = `${Number(event.target.value).toFixed(1)}倍`; });
+document.getElementById('trafficSpeed').addEventListener('input', (event) => { document.getElementById('trafficSpeedValue').textContent = `${event.target.value} km/h`; });
 // 毎フレーム呼び出され、運転・路面判定・カメラを更新して描画します。
 function draw() {
   requestAnimationFrame(draw);
     const dt = Math.min(clock.getDelta(), 0.05);
+  const playerRoadPosition = roadCoordinates(car.position.x, car.position.z);
+  for (let index = oncomingCars.length - 1; index >= 0; index--) {
+    const vehicle = oncomingCars[index];
+    vehicle.userData.alongZ += vehicle.userData.travelSpeed * dt;
+    vehicle.position.copy(roadSidePoint(vehicle.userData.alongZ, vehicle.userData.laneOffset));
+    vehicle.position.y = vehicle.userData.worldY;
+    vehicle.rotation.y = roadYaw(vehicle.userData.alongZ);
+    if (vehicle.userData.alongZ > roadHalfLength + 1000 || vehicle.userData.alongZ > playerRoadPosition.alongZ + 18000) {
+      scene.remove(vehicle);
+      oncomingCars.splice(index, 1);
+    }
+  }
   // Qキーを押している間は前後進を問わず、↓キーで前進を減速する間もブレーキランプを点灯します。
   const braking = keys.KeyQ || (keys.ArrowDown && speed > 0);
   for (const lamp of rearLamps) {
