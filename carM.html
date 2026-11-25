@@ -185,7 +185,7 @@ for (let index = 0, z = -90000; z <= 90000; index++, z += 9000) {
     scene.add(cliff);
 
     if (index % 2 === 1) {
-      const talusSize = 500 + (index % 4) * 150;
+      const talusSize = 180 + (index % 4) * 45;
       const talus = new THREE.Mesh(new THREE.DodecahedronGeometry(talusSize, 0), cliffMaterials[(index + 2) % cliffMaterials.length]);
       talus.position.copy(roadSidePoint(z + 1500, side * (roadHalfWidth + 500), talusSize * 0.45));
       talus.rotation.set(0.2, index * 0.61, -0.15);
@@ -197,13 +197,13 @@ for (let index = 0, z = -90000; z <= 90000; index++, z += 9000) {
 
 // 落石と細かな破片をカーブの一部に散らします。
 const rockDebris = [
-  { z: -25500, lateral: -2450, radius: 900 },
-  { z: -25000, lateral: -900, radius: 520 },
-  { z: -24200, lateral: 850, radius: 720 },
-  { z: -23500, lateral: 2450, radius: 650 },
-  { z: -21600, lateral: 1550, radius: 430 },
-  { z: 12000, lateral: -3150, radius: 580 },
-  { z: 12000, lateral: 3200, radius: 460 }
+  { z: -25500, lateral: -2450, radius: 220 },
+  { z: -25000, lateral: -900, radius: 150 },
+  { z: -24200, lateral: 850, radius: 190 },
+  { z: -23500, lateral: 2450, radius: 175 },
+  { z: -21600, lateral: 1550, radius: 130 },
+  { z: 12000, lateral: -3150, radius: 160 },
+  { z: 12000, lateral: 3200, radius: 135 }
 ];
 for (let index = 0; index < rockDebris.length; index++) {
   const debris = rockDebris[index];
