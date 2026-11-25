@@ -133,7 +133,7 @@ sun.castShadow = true;
 scene.add(sun);
 
 // 道路の周囲に範囲を絞った地面を置き、道路の端を見分けやすくします。
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(16000, 220000), new THREE.MeshStandardMaterial({ color: 0x858b76, roughness: 1 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 220000), new THREE.MeshStandardMaterial({ color: 0x858b76, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -320;
 ground.receiveShadow = true;
@@ -141,7 +141,7 @@ scene.add(ground);
 
 // 直線道路：前後に長く続く一本道です。
 const asphalt = new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: 0.95 });
-const roadAlongZ = new THREE.Mesh(new THREE.BoxGeometry(5000, 20, 200000), asphalt);
+const roadAlongZ = new THREE.Mesh(new THREE.BoxGeometry(7000, 20, 200000), asphalt);
 roadAlongZ.position.y = -303;
 roadAlongZ.receiveShadow = true;
 scene.add(roadAlongZ);
@@ -640,7 +640,7 @@ function draw() {
     movementYaw += turnAmount;
     car.rotation.y += turnAmount;
   }
-  const roadHalfWidth = 2500;
+  const roadHalfWidth = 3500;
   const roadHalfLength = 100000;
   // 各タイヤが道路面に掛かっているか調べ、支えを失ったタイヤ側へ車体を傾けます。
   car.updateMatrixWorld(true);
