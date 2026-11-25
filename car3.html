@@ -110,6 +110,7 @@
       <span>他の車</span>
       <button id="spawnTrafficButton" type="button">車を発生</button>
     </div>
+    <div class="controlRow"><span>ガードレール</span><button id="guardrailToggle" type="button" aria-pressed="true">ガードレールを消す</button></div>
   </div>
 </div>
 <script>
@@ -147,6 +148,31 @@ const roadAlongZ = new THREE.Mesh(new THREE.BoxGeometry(7000, 20, 200000), aspha
 roadAlongZ.position.y = -303;
 roadAlongZ.receiveShadow = true;
 scene.add(roadAlongZ);
+// 道路の左右と両端にガードレールを置き、表示状態を衝突判定にも使います。
+const guardrailMeshes = [];
+let guardrailsVisible = true;
+const guardrailBeamMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa2a8, metalness: 0.75, roughness: 0.35 });
+const guardrailPostMaterial = new THREE.MeshStandardMaterial({ color: 0x535b61, metalness: 0.45, roughness: 0.55 });
+function addGuardrailPart(width, height, depth, x, y, z, material) {
+  const part = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  part.position.set(x, y, z);
+  part.castShadow = false;
+  part.receiveShadow = false;
+  scene.add(part);
+  guardrailMeshes.push(part);
+}
+for (const side of [-1, 1]) {
+  const railX = side * 3590;
+  addGuardrailPart(80, 70, 200000, railX, 45, 0, guardrailBeamMaterial);
+  addGuardrailPart(80, 70, 200000, railX, -110, 0, guardrailBeamMaterial);
+  for (let z = -98750; z <= 98750; z += 2500) addGuardrailPart(80, 500, 90, railX, -60, z, guardrailPostMaterial);
+}
+for (const end of [-1, 1]) {
+  const railZ = end * 100000;
+  addGuardrailPart(7000, 70, 80, 0, 45, railZ, guardrailBeamMaterial);
+  addGuardrailPart(7000, 70, 80, 0, -110, railZ, guardrailBeamMaterial);
+  for (let x = -2800; x <= 2800; x += 1400) addGuardrailPart(90, 500, 80, x, -60, railZ, guardrailPostMaterial);
+}
 const paint = new THREE.MeshStandardMaterial({ color: 0xf4f0d8, roughness: 0.8 });
 // 道路の線や横断歩道を簡単に作る共通関数です。
 function roadMark(w, h, d, x, y, z, material = paint) {
@@ -511,6 +537,13 @@ cockpitToggle.addEventListener('click', () => {
   cockpitToggle.textContent = cockpitVisible ? '一人称内装を隠す' : '一人称内装を表示';
   cockpitToggle.setAttribute('aria-pressed', String(cockpitVisible));
 });
+const guardrailToggle = document.getElementById('guardrailToggle');
+guardrailToggle.addEventListener('click', () => {
+  guardrailsVisible = !guardrailsVisible;
+  for (const rail of guardrailMeshes) rail.visible = guardrailsVisible;
+  guardrailToggle.textContent = guardrailsVisible ? 'ガードレールを消す' : 'ガードレールを出す';
+  guardrailToggle.setAttribute('aria-pressed', String(guardrailsVisible));
+});
 // フレーム間の経過時間を測り、動きを画面更新頻度に左右されにくくします。
 let beamMode = "off";
 let nightMode = false;
@@ -687,6 +720,24 @@ function draw() {
     car.position.z += Math.cos(movementYaw) * speed * dt;
     for (const wheel of wheels) wheel.rotation.x += speed * dt / 180;
   }
+  // ガードレール表示中は車体の外周がレールを越えない位置で止めます。
+  if (guardrailsVisible && !falling) {
+    const halfWidth = 900 * car.scale.x / 2;
+    const halfLength = 2000 * car.scale.z / 2;
+    const yawCos = Math.abs(Math.cos(car.rotation.y));
+    const yawSin = Math.abs(Math.sin(car.rotation.y));
+    const extentX = yawCos * halfWidth + yawSin * halfLength;
+    const extentZ = yawCos * halfLength + yawSin * halfWidth;
+    const maxX = 3590 - 40 - extentX;
+    const maxZ = 100000 - 40 - extentZ;
+    const stoppedX = THREE.Math.clamp(car.position.x, -maxX, maxX);
+    const stoppedZ = THREE.Math.clamp(car.position.z, -maxZ, maxZ);
+    if (stoppedX !== car.position.x || stoppedZ !== car.position.z) {
+      car.position.x = stoppedX;
+      car.position.z = stoppedZ;
+      speed = 0;
+    }
+  }
 
   // カメラの向きは車のハンドル操作から独立。ボタンで90度ずつ切り替えます。
   if (firstPersonView) {
@@ -704,15 +755,18 @@ function draw() {
     camera.position.lerp(cameraPosition, 1 - Math.pow(0.001, dt));
     camera.lookAt(target);
   }
-  for (const mesh of mirrorMeshes) mesh.visible = false;
-  for (const view of mirrorViews) {
-    view.camera.position.copy(car.localToWorld(view.position.clone()));
-    const localRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, view.yaw, 0));
-    view.camera.quaternion.copy(car.getWorldQuaternion(new THREE.Quaternion())).multiply(localRotation);
-    renderer.setRenderTarget(view.target);
-    renderer.render(scene, view.camera);
+  if (firstPersonView && cockpitVisible) {
+    for (const mesh of mirrorMeshes) mesh.visible = false;
+    const carWorldQuaternion = car.getWorldQuaternion(new THREE.Quaternion());
+    for (const view of mirrorViews) {
+      view.camera.position.copy(car.localToWorld(view.position.clone()));
+      const localRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, view.yaw, 0));
+      view.camera.quaternion.copy(carWorldQuaternion).multiply(localRotation);
+      renderer.setRenderTarget(view.target);
+      renderer.render(scene, view.camera);
+    }
+    renderer.setRenderTarget(null);
   }
-  renderer.setRenderTarget(null);
   // 実物のミラーは一人称のときだけ車体に表示し、柱とハンドルは固定UIのままにします。
   mirrorMeshes.forEach((mesh) => { mesh.visible = firstPersonView && cockpitVisible; });
   renderer.render(scene, camera);
