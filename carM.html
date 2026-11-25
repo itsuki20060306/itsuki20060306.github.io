@@ -4,7 +4,7 @@
 <!-- ページの文字コードや表示領域など、文書全体の基本設定です。 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>車を運転しよう</title>
+<title>山道を運転しよう</title>
 <!-- 3D表示を作るThree.jsライブラリを読み込みます。 -->
 <script src="three.js"></script>
 <!-- 画面全体と操作パネルの見た目・配置を指定します。 -->
@@ -97,19 +97,6 @@
     <div class="controlRow">
       <span>時間帯</span><button id="timeOfDayButton" type="button" aria-pressed="false">夜にする</button>
     </div>
-    <div class="controlRow">
-      <label for="trafficType">種類</label><select id="trafficType"><option value="car">普通</option><option value="truck">トラック</option><option value="bicycle">自転車</option></select>
-    </div>
-    <div class="controlRow">
-      <label for="trafficSize">大きさ</label><input id="trafficSize" type="range" min="0.6" max="1.6" step="0.1" value="1"><span id="trafficSizeValue">1.0倍</span>
-    </div>
-    <div class="controlRow">
-      <label for="trafficSpeed">速度</label><input id="trafficSpeed" type="range" min="5" max="72" step="1" value="20"><span id="trafficSpeedValue">20 km/h</span>
-    </div>
-    <div class="controlRow">
-      <span>他の車</span>
-      <button id="spawnTrafficButton" type="button">車を発生</button>
-    </div>
     <div class="controlRow"><span>ガードレール</span><button id="guardrailToggle" type="button" aria-pressed="true">ガードレールを消す</button></div>
   </div>
 </div>
@@ -135,64 +122,152 @@ sun.position.set(-3000, 6000, 4000);
 sun.castShadow = true;
 scene.add(sun);
 
-// 道路の周囲に範囲を絞った地面を置き、道路の端を見分けやすくします。
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 220000), new THREE.MeshStandardMaterial({ color: 0x858b76, roughness: 1 }));
+// 道路の中心線を左右に振り、山あいを抜けるカーブを作ります。
+const roadHalfWidth = 3500;
+const roadHalfLength = 100000;
+const roadSurfaceY = -293;
+const roadCurveAmplitude = 8000;
+const roadCurveFrequency = 0.0001;
+const roadCurveOrigin = 22000;
+function roadCenterX(z) { return roadCurveAmplitude * Math.sin((z - roadCurveOrigin) * roadCurveFrequency); }
+function roadSlopeX(z) { return roadCurveAmplitude * roadCurveFrequency * Math.cos((z - roadCurveOrigin) * roadCurveFrequency); }
+function roadYaw(z) { return Math.atan2(roadSlopeX(z), 1); }
+function roadForwardYaw(z) { return Math.atan2(-roadSlopeX(z), -1); }
+function roadSidePoint(z, lateralOffset, heightAboveRoad = 0) {
+  const slope = roadSlopeX(z);
+  const scale = Math.sqrt(1 + slope * slope);
+  return new THREE.Vector3(roadCenterX(z) + lateralOffset / scale, roadSurfaceY + heightAboveRoad, z - lateralOffset * slope / scale);
+}
+function roadCoordinates(x, z) {
+  let alongZ = z;
+  for (let iteration = 0; iteration < 4; iteration++) {
+    const slope = roadSlopeX(alongZ);
+    alongZ += ((x - roadCenterX(alongZ)) * slope - (alongZ - z)) / (1 + slope * slope);
+  }
+  const slope = roadSlopeX(alongZ);
+  const scale = Math.sqrt(1 + slope * slope);
+  const sideX = 1 / scale;
+  const sideZ = -slope / scale;
+  const lateral = (x - roadCenterX(alongZ)) * sideX + (z - alongZ) * sideZ;
+  return { alongZ, lateral, slope, scale, sideX, sideZ };
+}
+
+// 道路の周りを山の斜面で囲みます。
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(70000, 260000), new THREE.MeshStandardMaterial({ color: 0x65785a, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -320;
 ground.receiveShadow = true;
 scene.add(ground);
+const mountainMaterials = [0x526b5a, 0x607461, 0x71806b, 0x53666a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
+for (let index = 0, z = -90000; z <= 90000; index++, z += 30000) {
+  for (const side of [-1, 1]) {
+    const radius = 8500 + (index % 3) * 1200;
+    const height = 14000 + (index % 4) * 1800;
+    const mountain = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 8), mountainMaterials[(index + (side > 0 ? 1 : 0)) % mountainMaterials.length]);
+    mountain.position.set(roadCenterX(z) + side * (19000 + (index % 2) * 3000), height / 2 - 320, z + (side > 0 ? 7000 : -7000));
+    mountain.rotation.y = index * 0.37;
+    mountain.receiveShadow = true;
+    scene.add(mountain);
+  }
+}
 
-// 直線道路：前後に長く続く一本道です。
-const asphalt = new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: 0.95 });
-const roadAlongZ = new THREE.Mesh(new THREE.BoxGeometry(7000, 20, 200000), asphalt);
-roadAlongZ.position.y = -303;
-roadAlongZ.receiveShadow = true;
-scene.add(roadAlongZ);
-// 道路の左右と両端にガードレールを置き、表示状態を衝突判定にも使います。
+// カーブに沿う道路面を帯状の三角形で作ります。
+const asphalt = new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: 0.95, side: THREE.DoubleSide });
+const roadVertices = [];
+const roadIndices = [];
+const roadSteps = 400;
+for (let index = 0; index <= roadSteps; index++) {
+  const z = -roadHalfLength + (roadHalfLength * 2 * index) / roadSteps;
+  const left = roadSidePoint(z, -roadHalfWidth);
+  const right = roadSidePoint(z, roadHalfWidth);
+  roadVertices.push(left.x, left.y, left.z, right.x, right.y, right.z);
+  if (index > 0) {
+    const previousLeft = (index - 1) * 2;
+    const previousRight = previousLeft + 1;
+    const currentLeft = index * 2;
+    const currentRight = currentLeft + 1;
+    roadIndices.push(previousLeft, currentLeft, previousRight, previousRight, currentLeft, currentRight);
+  }
+}
+const roadGeometry = new THREE.BufferGeometry();
+roadGeometry.addAttribute('position', new THREE.Float32BufferAttribute(roadVertices, 3));
+roadGeometry.setIndex(roadIndices);
+roadGeometry.computeVertexNormals();
+const mountainRoad = new THREE.Mesh(roadGeometry, asphalt);
+mountainRoad.receiveShadow = true;
+scene.add(mountainRoad);
+
+// ガードレールと当たり判定をカーブに沿わせます。
 const guardrailMeshes = [];
 let guardrailsVisible = true;
 const guardrailBeamMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa2a8, metalness: 0.75, roughness: 0.35 });
 const guardrailPostMaterial = new THREE.MeshStandardMaterial({ color: 0x535b61, metalness: 0.45, roughness: 0.55 });
-function addGuardrailPart(width, height, depth, x, y, z, material) {
-  const part = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
-  part.position.set(x, y, z);
-  part.castShadow = false;
-  part.receiveShadow = false;
-  scene.add(part);
-  guardrailMeshes.push(part);
+function addGuardrailTube(points) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const rail = new THREE.Mesh(new THREE.TubeGeometry(curve, points.length * 2, 48, 8, false), guardrailBeamMaterial);
+  rail.castShadow = false;
+  rail.receiveShadow = false;
+  scene.add(rail);
+  guardrailMeshes.push(rail);
 }
 for (const side of [-1, 1]) {
-  const railX = side * 3590;
-  addGuardrailPart(80, 70, 200000, railX, 45, 0, guardrailBeamMaterial);
-  addGuardrailPart(80, 70, 200000, railX, -110, 0, guardrailBeamMaterial);
-  for (let z = -98750; z <= 98750; z += 2500) addGuardrailPart(80, 500, 90, railX, -60, z, guardrailPostMaterial);
+  const offset = side * (roadHalfWidth + 120);
+  const lowerRail = [];
+  const upperRail = [];
+  for (let z = -roadHalfLength; z <= roadHalfLength; z += 1000) {
+    lowerRail.push(roadSidePoint(z, offset, 180));
+    upperRail.push(roadSidePoint(z, offset, 360));
+  }
+  addGuardrailTube(lowerRail);
+  addGuardrailTube(upperRail);
+  const postGeometry = new THREE.BoxGeometry(90, 600, 90);
+  for (let z = -98000; z <= 98000; z += 4000) {
+    const post = new THREE.Mesh(postGeometry, guardrailPostMaterial);
+    post.position.copy(roadSidePoint(z, offset, 200));
+    post.rotation.y = roadYaw(z);
+    post.castShadow = false;
+    scene.add(post);
+    guardrailMeshes.push(post);
+  }
 }
-for (const end of [-1, 1]) {
-  const railZ = end * 100000;
-  addGuardrailPart(7000, 70, 80, 0, 45, railZ, guardrailBeamMaterial);
-  addGuardrailPart(7000, 70, 80, 0, -110, railZ, guardrailBeamMaterial);
-  for (let x = -2800; x <= 2800; x += 1400) addGuardrailPart(90, 500, 80, x, -60, railZ, guardrailPostMaterial);
+for (const endZ of [-roadHalfLength, roadHalfLength]) {
+  const yaw = roadYaw(endZ);
+  for (const height of [180, 360]) {
+    const endRail = new THREE.Mesh(new THREE.BoxGeometry(roadHalfWidth * 2, 70, 90), guardrailBeamMaterial);
+    endRail.position.set(roadCenterX(endZ), roadSurfaceY + height, endZ);
+    endRail.rotation.y = yaw;
+    scene.add(endRail);
+    guardrailMeshes.push(endRail);
+  }
+  const postGeometry = new THREE.BoxGeometry(90, 600, 90);
+  for (let offset = -2800; offset <= 2800; offset += 1400) {
+    const post = new THREE.Mesh(postGeometry, guardrailPostMaterial);
+    post.position.copy(roadSidePoint(endZ, offset, 200));
+    post.rotation.y = yaw;
+    scene.add(post);
+    guardrailMeshes.push(post);
+  }
 }
+
+// 道路の中央に破線を引き、カーブの向きを分かりやすくします。
 const paint = new THREE.MeshStandardMaterial({ color: 0xf4f0d8, roughness: 0.8 });
-// 道路の線や横断歩道を簡単に作る共通関数です。
-function roadMark(w, h, d, x, y, z, material = paint) {
-  const mark = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  mark.position.set(x, y, z);
+for (let z = -99000; z <= 99000; z += 1800) {
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(70, 8, 900), paint);
+  mark.position.set(roadCenterX(z), roadSurfaceY + 5, z);
+  mark.rotation.y = roadYaw(z);
   scene.add(mark);
 }
-// 直線道路の中央に破線を引きます。交差点の標示はありません。
-for (let z = -99000; z <= 99000; z += 1800) roadMark(35, 8, 900, 0, -266, z);
 
 
 // 操作する車
 // プレイヤーが操作する車を複数の部品で組み立てる親グループです。
 const car = new THREE.Group();
 scene.add(car);
-car.position.set(-1100, 234, 22000);
+car.position.set(roadCenterX(22000), 234, 22000);
 car.scale.setScalar(1.7);
 // Nマークが車の前に来るよう、車体とマークを一緒に180度回転します。
-car.rotation.y = Math.PI;
-// 操作車は直線道路の端からスタートし、前方に他の車が出現します。
+car.rotation.y = roadForwardYaw(22000);
+// 操作車は山道のスタート地点に配置します。
 // 車体、屋根、タイヤを作成し、親グループにまとめます。
 const body = new THREE.Mesh(new THREE.BoxGeometry(900, 400, 2000), new THREE.MeshStandardMaterial({ color: 0xe74732, roughness: 0.55 }));
 body.position.y = -20;
@@ -314,123 +389,6 @@ addDirectionMark('E', -850, 0);
 addDirectionMark('W', 850, 0);
 addDirectionMark('S', 0, -1450);
 
-// ボタンを押すと道路端に現れ、道路を端から端まで走る車です。
-// 道路端から端まで走る車と、出現タイマー・衝突エフェクトを管理します。
-const traffic = [];
-const explosions = [];
-// 対向交通の車をランダムな色で作り、道路上に出現させます。
-function makeTrafficCar() {
-  const vehicle = new THREE.Group();
-  const kind = document.getElementById('trafficType').value;
-  const size = Number(document.getElementById('trafficSize').value);
-  const speed = Number(document.getElementById('trafficSpeed').value) / 0.0036;
-  const configs = {
-    car: { width: 900, height: 400, length: 2000, wheelX: 520, wheelZ: [-620, 650], cabin: true },
-    truck: { width: 1050, height: 550, length: 3000, wheelX: 600, wheelZ: [-1050, 1050], cabin: true },
-    bicycle: { width: 180, height: 1500, length: 1500, wheelX: 0, wheelZ: [-520, 520], cabin: false }
-  };
-  const cfg = configs[kind];
-  if (kind !== 'bicycle') {
-    const shell = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, cfg.height, cfg.length), new THREE.MeshStandardMaterial({ color: [0x2878c7, 0xf4c542, 0xeeeeee, 0x38a06c][Math.floor(Math.random() * 4)], roughness: 0.55 }));
-    shell.position.y = -20;
-    shell.castShadow = true;
-    vehicle.add(shell);
-  }
-  if (cfg.cabin) {
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.84, cfg.height * 0.82, cfg.length * 0.52), new THREE.MeshStandardMaterial({ color: 0x383a3d, roughness: 0.65 }));
-    cabin.position.set(0, cfg.height * 0.82, -cfg.length * 0.06);
-    vehicle.add(cabin);
-    if (kind === 'truck') {
-      const cargo = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.92, 850, cfg.length * 0.58), new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.8 }));
-      cargo.position.set(0, 600, -cfg.length * 0.18);
-      cargo.castShadow = true;
-      vehicle.add(cargo);
-    }
-  } else if (kind === 'bicycle') {
-    // 自転車の細い二輪を前後に配置し、フレームと人型の乗り手を組み立てます。
-    const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x202124, roughness: 0.9 });
-    for (const z of cfg.wheelZ) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(340, 340, 42, 32), wheelMaterial);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(0, 40, z);
-      vehicle.add(wheel);
-    }
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0xd9382b, roughness: 0.55 });
-    const addBar = (a, b, radius = 24) => {
-      const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, start.distanceTo(end), 12), frameMat);
-      bar.position.copy(start).add(end).multiplyScalar(0.5);
-      bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.sub(start).normalize());
-      vehicle.add(bar);
-    };
-    addBar([0, 40, -520], [0, 520, -100]); addBar([0, 520, -100], [0, 40, 520]);
-    addBar([0, 40, -520], [0, 40, 520]); addBar([0, 40, 520], [0, 520, -100]);
-    addBar([0, 520, -100], [0, 650, 180], 18);
-    const riderMat = new THREE.MeshStandardMaterial({ color: 0x26384a, roughness: 0.8 });
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(150, 420, 180), riderMat); torso.position.set(0, 850, -20); vehicle.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(105, 16, 16), new THREE.MeshStandardMaterial({ color: 0xd8a47c })); head.position.set(0, 1160, 80); vehicle.add(head);
-    addBar([0, 740, 20], [0, 520, -100], 34); addBar([0, 740, 20], [0, 650, 180], 34);
-  }
-  for (const z of (kind === 'bicycle' ? [] : cfg.wheelZ)) {
-    for (const side of (cfg.wheelX ? [-1, 1] : [0])) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(180, 180, 130, 24), tireMaterial);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(side * cfg.wheelX, -cfg.height * 0.28, z);
-      vehicle.add(wheel);
-    }
-  }
-  vehicle.scale.setScalar(size * (kind === 'bicycle' ? 1 : 1.7));
-  vehicle.userData.travelSpeed = speed;
-  vehicle.userData.laneChangeRate = kind === 'truck' ? 1 : kind === 'bicycle' ? 4 : 3;
-  vehicle.userData.kind = kind;
-  vehicle.position.set(car.position.x < 0 ? -1000 : 600, kind === 'bicycle' ? 307 * size : (cfg.height * 0.28 + 180) * size * 1.7 - 293, 16000);
-  vehicle.rotation.y = Math.PI;
-  const lightOffsets = kind === 'bicycle' ? [0] : [-cfg.width * 0.3, cfg.width * 0.3];
-  for (const x of lightOffsets) {
-    const lampSize = kind === 'bicycle' ? 70 : 150;
-    const headlamp = new THREE.Mesh(new THREE.BoxGeometry(lampSize, 90, 28), new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0xffd966, emissiveIntensity: 1.4 }));
-    headlamp.position.set(x, 75, cfg.length / 2 + 8);
-    vehicle.add(headlamp);
-    const tailLamp = new THREE.Mesh(new THREE.BoxGeometry(lampSize, 90, 30), new THREE.MeshStandardMaterial({ color: 0xd91616, emissive: 0x7a0000, emissiveIntensity: 0.8 }));
-    tailLamp.position.set(x, 75, -cfg.length / 2 - 8);
-    vehicle.add(tailLamp);
-    const target = new THREE.Object3D();
-    target.position.set(x, 35, 6500);
-    vehicle.add(target);
-    const headlight = new THREE.SpotLight(0xfff0c2, 5, 8000, Math.PI / 7, 0.4, 1.2);
-    headlight.position.set(x, 60, cfg.length / 2);
-    headlight.target = target;
-    vehicle.add(headlight);
-  }
-  scene.add(vehicle);
-  traffic.push(vehicle);
-}
-document.getElementById('spawnTrafficButton').addEventListener('click', makeTrafficCar);
-
-const trafficSize = document.getElementById('trafficSize');
-
-const trafficSpeed = document.getElementById('trafficSpeed');
-
-trafficSize.addEventListener('input', () => document.getElementById('trafficSizeValue').textContent = Number(trafficSize.value).toFixed(1) + '倍');
-
-trafficSpeed.addEventListener('input', () => document.getElementById('trafficSpeedValue').textContent = `${trafficSpeed.value} km/h`);
-
-// 衝突位置に粒子を発生させる爆発表現を作ります。
-function explodeAt(position) {
-  const particles = [];
-  const colors = [0xff3b16, 0xffa321, 0xffe56b, 0x555555];
-  for (let i = 0; i < 32; i++) {
-    const particle = new THREE.Mesh(
-      new THREE.SphereGeometry(45 + Math.random() * 55, 8, 8),
-      new THREE.MeshBasicMaterial({ color: colors[Math.floor(Math.random() * colors.length)], transparent: true })
-    );
-    particle.position.copy(position);
-    scene.add(particle);
-    particles.push({ mesh: particle, velocity: new THREE.Vector3((Math.random() - 0.5) * 2200, Math.random() * 1800, (Math.random() - 0.5) * 2200) });
-  }
-  explosions.push({ particles, age: 0 });
-}
-
 // 押されているキーを記録し、押下・解放・ウィンドウ離脱を追跡します。
 const keys = Object.create(null);
 window.addEventListener('keydown', (event) => {
@@ -507,12 +465,12 @@ renderer.domElement.addEventListener('pointermove', (event) => {
 renderer.domElement.addEventListener('pointerup', () => { isDraggingView = false; });
 renderer.domElement.addEventListener('pointercancel', () => { isDraggingView = false; });
 document.getElementById("resetCarButton").addEventListener("click", () => {
-  car.position.set(-1100, 234, 22000);
-  car.rotation.set(0, Math.PI, 0);
+  car.position.set(roadCenterX(22000), 234, 22000);
+  car.rotation.set(0, roadForwardYaw(22000), 0);
   speed = 0;
   falling = false;
   fallSpeed = 0;
-  movementYaw = Math.PI;
+  movementYaw = roadForwardYaw(22000);
   for (const key in keys) keys[key] = false;
 });
 // UI部品を取得し、スライダーやボタンの操作をゲーム状態へ反映します。
@@ -595,62 +553,10 @@ leftSignalButton.addEventListener('click', () => setSignal('left'));
 rightSignalButton.addEventListener('click', () => setSignal('right'));
 
 const clock = new THREE.Clock();
-// 2台の車の向きを考慮し、矩形の車体が接触しているか判定します。
-function carsOverlap(a, b) {
-  const axes = [];
-  for (const vehicle of [a, b]) {
-    const yaw = vehicle.rotation.y;
-    axes.push({ x: Math.cos(yaw), z: -Math.sin(yaw) });
-    axes.push({ x: Math.sin(yaw), z: Math.cos(yaw) });
-  }
-  const dimensions = (vehicle) => {
-    const kind = vehicle.userData.kind || 'player';
-    const width = kind === 'truck' ? 525 : kind === 'bicycle' ? 100 : 450;
-    const length = kind === 'truck' ? 1500 : kind === 'bicycle' ? 750 : 1000;
-    return { width: width * vehicle.scale.x, length: length * vehicle.scale.z };
-  };
-  const sizeA = dimensions(a);
-  const sizeB = dimensions(b);
-  const dx = b.position.x - a.position.x;
-  const dz = b.position.z - a.position.z;
-  for (const axis of axes) {
-    const distance = Math.abs(dx * axis.x + dz * axis.z);
-    const projection = (vehicle, size) => Math.abs(Math.cos(vehicle.rotation.y) * axis.x - Math.sin(vehicle.rotation.y) * axis.z) * size.width
-      + Math.abs(Math.sin(vehicle.rotation.y) * axis.x + Math.cos(vehicle.rotation.y) * axis.z) * size.length;
-    if (distance > projection(a, sizeA) + projection(b, sizeB)) return false;
-  }
-  return true;
-}// 毎フレーム呼び出され、交通・衝突・操作・カメラを更新して描画します。
+// 毎フレーム呼び出され、運転・路面判定・カメラを更新して描画します。
 function draw() {
   requestAnimationFrame(draw);
     const dt = Math.min(clock.getDelta(), 0.05);
-    for (let i = traffic.length - 1; i >= 0; i--) {
-    const vehicle = traffic[i];
-    // 操作車の左右車線に合わせて、対向車も滑らかに車線を移ります。
-    const targetLaneX = car.position.x < 0 ? -1000 : 600;
-    vehicle.position.x += (targetLaneX - vehicle.position.x) * Math.min(1, dt * vehicle.userData.laneChangeRate);
-    vehicle.position.z -= vehicle.userData.travelSpeed * dt;
-    if (carsOverlap(car, vehicle)) {
-      explodeAt(new THREE.Vector3((vehicle.position.x + car.position.x) / 2, 180, (vehicle.position.z + car.position.z) / 2));
-      scene.remove(vehicle);
-      traffic.splice(i, 1);
-      speed *= 0.25;
-    } else if (vehicle.position.z < -100000) { scene.remove(vehicle); traffic.splice(i, 1); }
-  }
-  for (let i = explosions.length - 1; i >= 0; i--) {
-    const effect = explosions[i];
-    effect.age += dt;
-    for (const particle of effect.particles) {
-      particle.mesh.position.addScaledVector(particle.velocity, dt);
-      particle.velocity.y -= 900 * dt;
-      particle.mesh.material.opacity = Math.max(0, 1 - effect.age / 1.1);
-    }
-    if (effect.age >= 1.1) {
-      for (const particle of effect.particles) { scene.remove(particle.mesh); particle.mesh.geometry.dispose(); particle.mesh.material.dispose(); }
-      explosions.splice(i, 1);
-    }
-  }
-
   // Qキーを押している間は前後進を問わず、↓キーで前進を減速する間もブレーキランプを点灯します。
   const braking = keys.KeyQ || (keys.ArrowDown && speed > 0);
   for (const lamp of rearLamps) {
@@ -683,8 +589,6 @@ function draw() {
     movementYaw += turnAmount;
     car.rotation.y += turnAmount;
   }
-  const roadHalfWidth = 3500;
-  const roadHalfLength = 100000;
   // 各タイヤが道路面に掛かっているか調べ、支えを失ったタイヤ側へ車体を傾けます。
   car.updateMatrixWorld(true);
   let supportedLeft = 0;
@@ -694,7 +598,8 @@ function draw() {
   const wheelPosition = new THREE.Vector3();
   for (const wheel of wheels) {
     wheel.getWorldPosition(wheelPosition);
-    const hasRoad = Math.abs(wheelPosition.x) <= roadHalfWidth + 110 && Math.abs(wheelPosition.z) <= roadHalfLength + 300;
+    const wheelRoadPosition = roadCoordinates(wheelPosition.x, wheelPosition.z);
+    const hasRoad = Math.abs(wheelRoadPosition.lateral) <= roadHalfWidth + 110 && Math.abs(wheelRoadPosition.alongZ) <= roadHalfLength + 300;
     if (!hasRoad) continue;
     if (wheel.position.x < 0) supportedLeft++; else supportedRight++;
     if (wheel.position.z > 0) supportedFront++; else supportedRear++;
@@ -704,8 +609,9 @@ function draw() {
   let targetRoll = (supportedRight - supportedLeft) * 0.16;
   let targetPitch = (supportedRear - supportedFront) * 0.16;
   if (supportedWheels === 0) {
-    targetRoll = Math.abs(car.position.x) > roadHalfWidth ? Math.sign(car.position.x) * 0.55 : 0;
-    targetPitch = Math.abs(car.position.z) > roadHalfLength ? -Math.sign(car.position.z) * 0.55 : 0;
+    const carRoadPosition = roadCoordinates(car.position.x, car.position.z);
+    targetRoll = Math.abs(carRoadPosition.lateral) > roadHalfWidth ? Math.sign(carRoadPosition.lateral) * 0.55 : 0;
+    targetPitch = Math.abs(carRoadPosition.alongZ) > roadHalfLength ? -Math.sign(carRoadPosition.alongZ) * 0.55 : 0;
   }
   car.rotation.z += (targetRoll - car.rotation.z) * Math.min(1, dt * 2.5);
   car.rotation.x += (targetPitch - car.rotation.x) * Math.min(1, dt * 2.5);
@@ -724,17 +630,23 @@ function draw() {
   if (guardrailsVisible && !falling) {
     const halfWidth = 900 * car.scale.x / 2;
     const halfLength = 2000 * car.scale.z / 2;
-    const yawCos = Math.abs(Math.cos(car.rotation.y));
-    const yawSin = Math.abs(Math.sin(car.rotation.y));
-    const extentX = yawCos * halfWidth + yawSin * halfLength;
-    const extentZ = yawCos * halfLength + yawSin * halfWidth;
-    const maxX = 3590 - 40 - extentX;
-    const maxZ = 100000 - 40 - extentZ;
-    const stoppedX = THREE.Math.clamp(car.position.x, -maxX, maxX);
-    const stoppedZ = THREE.Math.clamp(car.position.z, -maxZ, maxZ);
-    if (stoppedX !== car.position.x || stoppedZ !== car.position.z) {
-      car.position.x = stoppedX;
-      car.position.z = stoppedZ;
+    const roadPosition = roadCoordinates(car.position.x, car.position.z);
+    const forwardX = Math.sin(car.rotation.y);
+    const forwardZ = Math.cos(car.rotation.y);
+    const rightX = Math.cos(car.rotation.y);
+    const rightZ = -Math.sin(car.rotation.y);
+    const extentAcross = Math.abs(forwardX * roadPosition.sideX + forwardZ * roadPosition.sideZ) * halfLength
+      + Math.abs(rightX * roadPosition.sideX + rightZ * roadPosition.sideZ) * halfWidth;
+    const extentAlong = Math.abs(forwardX * roadPosition.slope / roadPosition.scale + forwardZ / roadPosition.scale) * halfLength
+      + Math.abs(rightX * roadPosition.slope / roadPosition.scale + rightZ / roadPosition.scale) * halfWidth;
+    const maxLateral = roadHalfWidth + 120 - 48 - extentAcross;
+    const maxAlong = roadHalfLength - extentAlong - 40;
+    const stoppedLateral = THREE.Math.clamp(roadPosition.lateral, -maxLateral, maxLateral);
+    const stoppedAlong = THREE.Math.clamp(roadPosition.alongZ, -maxAlong, maxAlong);
+    if (stoppedLateral !== roadPosition.lateral || stoppedAlong !== roadPosition.alongZ) {
+      const safePosition = roadSidePoint(stoppedAlong, stoppedLateral);
+      car.position.x = safePosition.x;
+      car.position.z = safePosition.z;
       speed = 0;
     }
   }
