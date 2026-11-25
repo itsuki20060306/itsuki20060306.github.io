@@ -38,6 +38,7 @@
   /* 一人称視点専用のコックピット表示です。 */
   #cockpitOverlay { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #f4f6f8; font-family: sans-serif; transform: translateX(var(--cockpit-shift, 0px)); }
   body.first-person #cockpitOverlay { display: block; }
+  body.cockpit-hidden #cockpitOverlay { display: none; }
   .cockpitPillar { position: absolute; top: -3%; width: 15%; height: 82%; background: linear-gradient(90deg, #111820 0%, #303941 55%, #151b21 100%); filter: drop-shadow(0 0 10px #0009); }
   .cockpitPillar.left { left: -2%; clip-path: polygon(0 0, 58% 0, 100% 100%, 0 88%); }
   .cockpitPillar.right { right: -2%; clip-path: polygon(42% 0, 100% 0, 100% 88%, 0 100%); }
@@ -92,6 +93,7 @@
       <button id="cameraLeft" type="button">← 左</button>
       <button id="cameraRight" type="button">右 →</button>
     </div>
+    <div class="controlRow"><span>内装</span><button id="cockpitToggle" type="button" aria-pressed="true">一人称内装を隠す</button></div>
     <div class="controlRow">
       <span>時間帯</span><button id="timeOfDayButton" type="button" aria-pressed="false">夜にする</button>
     </div>
@@ -102,7 +104,7 @@
       <label for="trafficSize">大きさ</label><input id="trafficSize" type="range" min="0.6" max="1.6" step="0.1" value="1"><span id="trafficSizeValue">1.0倍</span>
     </div>
     <div class="controlRow">
-      <label for="trafficSpeed">速度</label><input id="trafficSpeed" type="range" min="500" max="3000" step="100" value="1500"><span id="trafficSpeedValue">1500</span>
+      <label for="trafficSpeed">速度</label><input id="trafficSpeed" type="range" min="5" max="72" step="1" value="20"><span id="trafficSpeedValue">20 km/h</span>
     </div>
     <div class="controlRow">
       <span>他の車</span>
@@ -295,7 +297,7 @@ function makeTrafficCar() {
   const vehicle = new THREE.Group();
   const kind = document.getElementById('trafficType').value;
   const size = Number(document.getElementById('trafficSize').value);
-  const speed = Number(document.getElementById('trafficSpeed').value);
+  const speed = Number(document.getElementById('trafficSpeed').value) / 0.0036;
   const configs = {
     car: { width: 900, height: 400, length: 2000, wheelX: 520, wheelZ: [-620, 650], cabin: true },
     truck: { width: 1050, height: 550, length: 3000, wheelX: 600, wheelZ: [-1050, 1050], cabin: true },
@@ -385,7 +387,7 @@ const trafficSpeed = document.getElementById('trafficSpeed');
 
 trafficSize.addEventListener('input', () => document.getElementById('trafficSizeValue').textContent = Number(trafficSize.value).toFixed(1) + '倍');
 
-trafficSpeed.addEventListener('input', () => document.getElementById('trafficSpeedValue').textContent = trafficSpeed.value);
+trafficSpeed.addEventListener('input', () => document.getElementById('trafficSpeedValue').textContent = `${trafficSpeed.value} km/h`);
 
 // 衝突位置に粒子を発生させる爆発表現を作ります。
 function explodeAt(position) {
@@ -448,6 +450,7 @@ let fallSpeed = 0;
 let movementYaw = car.rotation.y;
 let cameraYaw = 0;
 let firstPersonView = false;
+let cockpitVisible = true;
 let firstPersonLookYaw = 0;
 let firstPersonLookPitch = 0;
 let thirdPersonLookPitch = 0;
@@ -501,6 +504,13 @@ document.getElementById('cameraMode').addEventListener('click', (event) => {
 const cockpitSpeed = document.getElementById('cockpitSpeed');
 const steeringWheel = document.getElementById('steeringWheel');
 const cockpitOverlay = document.getElementById('cockpitOverlay');
+const cockpitToggle = document.getElementById('cockpitToggle');
+cockpitToggle.addEventListener('click', () => {
+  cockpitVisible = !cockpitVisible;
+  document.body.classList.toggle('cockpit-hidden', !cockpitVisible);
+  cockpitToggle.textContent = cockpitVisible ? '一人称内装を隠す' : '一人称内装を表示';
+  cockpitToggle.setAttribute('aria-pressed', String(cockpitVisible));
+});
 // フレーム間の経過時間を測り、動きを画面更新頻度に左右されにくくします。
 let beamMode = "off";
 let nightMode = false;
@@ -704,7 +714,7 @@ function draw() {
   }
   renderer.setRenderTarget(null);
   // 実物のミラーは一人称のときだけ車体に表示し、柱とハンドルは固定UIのままにします。
-  mirrorMeshes.forEach((mesh) => { mesh.visible = firstPersonView; });
+  mirrorMeshes.forEach((mesh) => { mesh.visible = firstPersonView && cockpitVisible; });
   renderer.render(scene, camera);
 }
 draw();
