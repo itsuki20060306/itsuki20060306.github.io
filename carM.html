@@ -152,68 +152,18 @@ function roadCoordinates(x, z) {
   return { alongZ, lateral, slope, scale, sideX, sideZ };
 }
 
-// 道路の周りを山の斜面で囲みます。
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(70000, 260000), new THREE.MeshStandardMaterial({ color: 0x65785a, roughness: 1 }));
-ground.rotation.x = -Math.PI / 2;
-ground.position.y = -320;
-ground.receiveShadow = true;
-scene.add(ground);
+// 道路右側の山を配置します。左側と地面は表示しません。
 const mountainMaterials = [0x626963, 0x74756c, 0x858178, 0x5f6a68].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
-for (let index = 0, z = -90000; z <= 90000; index++, z += 30000) {
-  for (const side of [-1, 1]) {
-    const radius = 8500 + (index % 3) * 1200;
-    const height = 14000 + (index % 4) * 1800;
-    const mountain = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 8), mountainMaterials[(index + (side > 0 ? 1 : 0)) % mountainMaterials.length]);
-    mountain.position.set(roadCenterX(z) + side * (19000 + (index % 2) * 3000), height / 2 - 320, z + (side > 0 ? 7000 : -7000));
-    mountain.rotation.y = index * 0.37;
-    mountain.receiveShadow = true;
-    scene.add(mountain);
-  }
-}
 
-// 道路沿いに切り立った岩肌を作り、落石の多い山道の景観にします。
-const cliffMaterials = [0x77736b, 0x898176, 0x6c706d, 0x9a9182].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
-const cliffRockGeometry = new THREE.DodecahedronGeometry(1, 0);
+// 右側の山並みを道路のカーブに沿わせます。
 for (let index = 0, z = -90000; z <= 90000; index++, z += 9000) {
-  for (const side of (index % 2 === 0 ? [1] : [-1, 1])) {
-    const offset = side * (roadHalfWidth + 5200 + (index % 3) * 500);
-    const cliff = new THREE.Mesh(cliffRockGeometry, cliffMaterials[index % cliffMaterials.length]);
-    cliff.position.copy(roadSidePoint(z, offset, 4200 + (index % 4) * 500));
-    cliff.scale.set(3600 + (index % 3) * 450, 5600 + (index % 4) * 600, 7200 + (index % 2) * 900);
-    cliff.rotation.set((index % 3 - 1) * 0.08, roadYaw(z) + index * 0.17, (index % 2 ? 1 : -1) * 0.05);
-    cliff.receiveShadow = true;
-    scene.add(cliff);
-
-    if (index % 2 === 1) {
-      const talusSize = 180 + (index % 4) * 45;
-      const talus = new THREE.Mesh(new THREE.DodecahedronGeometry(talusSize, 0), cliffMaterials[(index + 2) % cliffMaterials.length]);
-      talus.position.copy(roadSidePoint(z + 1500, side * (roadHalfWidth + 500), talusSize * 0.45));
-      talus.rotation.set(0.2, index * 0.61, -0.15);
-      talus.castShadow = true;
-      scene.add(talus);
-    }
-  }
-}
-
-// 落石と細かな破片をカーブの一部に散らします。
-const rockDebris = [
-  { z: -25500, lateral: -2450, radius: 220 },
-  { z: -25000, lateral: -900, radius: 150 },
-  { z: -24200, lateral: 850, radius: 190 },
-  { z: -23500, lateral: 2450, radius: 175 },
-  { z: -21600, lateral: 1550, radius: 130 },
-  { z: 12000, lateral: -3150, radius: 160 },
-  { z: 12000, lateral: 3200, radius: 135 }
-];
-for (let index = 0; index < rockDebris.length; index++) {
-  const debris = rockDebris[index];
-  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(debris.radius, 0), cliffMaterials[(index + 1) % cliffMaterials.length]);
-  rock.position.copy(roadSidePoint(debris.z, debris.lateral, debris.radius * 0.48));
-  rock.scale.set(1.15, 0.85 + (index % 2) * 0.25, 1.2);
-  rock.rotation.set(index * 0.18, index * 0.73, index * -0.12);
-  rock.castShadow = true;
-  rock.receiveShadow = true;
-  scene.add(rock);
+  const slopeHeight = 12500 + (index % 3) * 1200;
+  const rightMountain = new THREE.Mesh(new THREE.ConeGeometry(10500, slopeHeight, 7), mountainMaterials[(index + 1) % mountainMaterials.length]);
+  rightMountain.position.copy(roadSidePoint(z, roadHalfWidth + 19000, slopeHeight / 2 - 320));
+  rightMountain.rotation.y = roadYaw(z) + Math.PI / 7;
+  rightMountain.scale.set(1.25, 1, 1.8);
+  rightMountain.receiveShadow = true;
+  scene.add(rightMountain);
 }
 
 // カーブに沿う道路面を帯状の三角形で作ります。
