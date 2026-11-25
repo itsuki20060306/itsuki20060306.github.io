@@ -12,7 +12,7 @@
   /* 余白をなくし、3D画面をウィンドウいっぱいに表示します。 */
   body { margin: 0; overflow: hidden; background: #b9d9ef; }
   /* キーボード操作の説明を左上に固定表示します。 */
-  #help { position: fixed; top: 12px; left: 12px; padding: 10px 14px; color: #fff; background: #17212dcc; border-radius: 8px; font: 16px sans-serif; }
+  #help { position: fixed; top: 12px; left: 12px; z-index: 2; padding: 10px 14px; color: #fff; background: #17212dcc; border-radius: 8px; font: 16px sans-serif; }
   /* カメラ切り替えボタンの基本デザインです（現行HTMLでは未使用）。 */
   #cameraButton { position: fixed; top: 12px; right: 12px; padding: 11px 16px; border: 0; border-radius: 8px; color: white; background: #17212dcc; font: 16px sans-serif; cursor: pointer; }
   /* カメラボタンにマウスを載せたときの色です。 */
@@ -21,7 +21,7 @@
   #controlsToggle { position: fixed; top: 12px; right: 12px; z-index: 2; padding: 10px 14px; border: 0; border-radius: 8px; color: #fff; background: #17212dcc; font: 15px sans-serif; cursor: pointer; }
   #controlsToggle:hover { background: #17212d; }
   /* 速度・視点・交通量の設定パネルを右上に配置します。 */
-  #controls { position: fixed; top: 58px; right: 12px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; color: #fff; background: #17212dcc; border-radius: 8px; font: 15px sans-serif; }
+  #controls { position: fixed; top: 58px; right: 12px; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; color: #fff; background: #17212dcc; border-radius: 8px; font: 15px sans-serif; }
   #controls[hidden] { display: none; }
   /* パネル内の各設定を横並びにそろえます。 */
   .controlRow { display: flex; align-items: center; gap: 8px; }
@@ -34,11 +34,42 @@
   .panelTabs button { flex: 1; }
   .panelPage { display: none; flex-direction: column; gap: 8px; }
   .panelPage.active { display: flex; }
+  /* 一人称視点専用のコックピット表示です。 */
+  #cockpitOverlay { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #f4f6f8; font-family: sans-serif; }
+  body.first-person #cockpitOverlay { display: block; }
+  .cockpitPillar { position: absolute; top: -3%; width: 15%; height: 82%; background: linear-gradient(90deg, #111820 0%, #303941 55%, #151b21 100%); filter: drop-shadow(0 0 10px #0009); }
+  .cockpitPillar.left { left: -2%; clip-path: polygon(0 0, 58% 0, 100% 100%, 0 88%); }
+  .cockpitPillar.right { right: -2%; clip-path: polygon(42% 0, 100% 0, 100% 88%, 0 100%); }
+  .cockpitMirror { position: absolute; top: 40%; width: clamp(82px, 12vw, 170px); height: clamp(38px, 5vw, 62px); border: 5px solid #242b32; border-radius: 12px 12px 20px 20px; background: linear-gradient(145deg, #a9d0dc, #506b76 58%, #17242c); box-shadow: 0 5px 12px #0009, inset 0 0 10px #d8f5ff66; }
+  .cockpitMirror.left { left: 2.5%; transform: rotate(-8deg); }
+  .cockpitMirror.right { right: 2.5%; transform: rotate(8deg); }
+  .rearMirror { position: absolute; top: 7%; left: 50%; transform: translateX(-50%); width: clamp(120px, 18vw, 230px); height: 38px; border: 6px solid #222a30; border-radius: 10px 10px 18px 18px; background: linear-gradient(180deg, #a9c9d3, #526d77); box-shadow: 0 5px 12px #0009; }
+  .dashboard { position: absolute; left: -4%; right: -4%; bottom: -5%; height: 28%; background: linear-gradient(180deg, #41484e 0%, #20262c 25%, #11161b 100%); clip-path: polygon(0 28%, 32% 0, 68% 0, 100% 28%, 100% 100%, 0 100%); box-shadow: 0 -10px 35px #0008; }
+  .dashTrim { position: absolute; left: 23%; right: 23%; bottom: 23%; height: 3px; background: linear-gradient(90deg, transparent, #87919a, transparent); }
+  .speedGauge { position: absolute; left: 50%; bottom: 5.5%; transform: translateX(-50%); width: clamp(92px, 13vw, 150px); aspect-ratio: 1; border: 8px solid #080b0e; border-radius: 50%; background: radial-gradient(circle, #303b43 0%, #151a1f 72%); box-shadow: 0 0 0 3px #69737b, inset 0 0 16px #000; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .speedGauge::before { content: ''; position: absolute; inset: 8px; border: 2px solid #9ca8af; border-radius: 50%; opacity: .7; }
+  #cockpitSpeed { position: relative; font-size: clamp(22px, 3vw, 34px); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .gaugeUnit { position: relative; color: #bac4ca; font-size: 11px; letter-spacing: 1px; }
+  .steeringWheel { position: absolute; left: 50%; bottom: -7%; width: clamp(150px, 23vw, 270px); aspect-ratio: 1; transform: translateX(-50%); border: clamp(12px, 1.6vw, 20px) solid #111519; border-radius: 50%; box-shadow: 0 0 0 4px #4c545a, inset 0 0 0 4px #555d63, 0 8px 20px #000b; }
+  .steeringHub { position: absolute; left: 50%; top: 50%; width: 35%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #56616a, #20262b 65%); border: 3px solid #111519; }
+  .steeringSpoke { position: absolute; left: 50%; top: 50%; width: 12%; height: 43%; transform-origin: 50% 0; background: linear-gradient(90deg, #161b1f, #535b61, #161b1f); }
+  .steeringSpoke.center { transform: translateX(-50%); }
+  .steeringSpoke.left { transform: rotate(125deg); }
+  .steeringSpoke.right { transform: rotate(-125deg); }
+  @media (max-width: 600px) { .dashboard { height: 24%; } .cockpitPillar { width: 12%; } .cockpitMirror { top: 36%; } }
 </style>
 </head>
 <body>
 <!-- キー操作の簡単な案内です。 -->
 <div id="help">↑ 前進　↓ 減速・後退　Q ブレーキ　← → ハンドル</div>
+<div id="cockpitOverlay" aria-hidden="true">
+  <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
+  <div class="cockpitMirror left"></div><div class="cockpitMirror right"></div>
+  <div class="rearMirror"></div>
+  <div class="dashboard"><div class="dashTrim"></div></div>
+  <div class="speedGauge"><span id="cockpitSpeed">0</span><span class="gaugeUnit">km/h</span></div>
+  <div id="steeringWheel" class="steeringWheel"><div class="steeringSpoke center"></div><div class="steeringSpoke left"></div><div class="steeringSpoke right"></div><div class="steeringHub"></div></div>
+</div>
 <button id="controlsToggle" type="button" aria-controls="controls" aria-expanded="true">操作パネルを隠す</button>
 <!-- 速度倍率、カメラ視点、横切る車の出現間隔を調整するUIです。 -->
 <div id="controls">
@@ -415,7 +446,10 @@ document.getElementById('cameraRight').addEventListener('click', () => { cameraY
 document.getElementById('cameraMode').addEventListener('click', (event) => {
   firstPersonView = !firstPersonView;
   event.currentTarget.textContent = firstPersonView ? '三人称視点' : '一人称視点';
+  document.body.classList.toggle('first-person', firstPersonView);
 });
+const cockpitSpeed = document.getElementById('cockpitSpeed');
+const steeringWheel = document.getElementById('steeringWheel');
 // フレーム間の経過時間を測り、動きを画面更新頻度に左右されにくくします。
 let beamMode = "off";
 let nightMode = false;
@@ -540,13 +574,15 @@ function draw() {
   }
   // ↑キーでNマーク方向へ前進し、↓キーで減速して停止後は後退します。
   currentSpeedValue.textContent = `${Math.abs(speed * 0.0036).toFixed(1)} km/h`;
+  cockpitSpeed.textContent = `${Math.abs(speed * 0.0036).toFixed(0)}`;
   const speedMultiplier = Number(speedControl.value);
   const maxSpeed = 11111.11 * speedMultiplier;
-  if (keys.ArrowUp && !keys.KeyQ) speed = Math.min(speed + 900 * speedMultiplier * dt, maxSpeed);
+  if (keys.ArrowUp && !keys.KeyQ) speed = Math.min(speed + 1800 * speedMultiplier * dt, maxSpeed);
   else if (keys.KeyQ) speed = Math.abs(speed) < 1100 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 1100 * speedMultiplier * dt;
   else if (keys.ArrowDown) speed = Math.max(speed - 1100 * speedMultiplier * dt, -1000 * speedMultiplier);
   else speed *= Math.pow(0.985, dt * 60);
   const steering = (keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0);
+  steeringWheel.style.transform = `translateX(-50%) rotate(${steering * 18}deg)`;
   if (steering !== 0) {
     const turnAmount = steering * 0.9 * dt * (Math.abs(speed) > 5 ? Math.sign(speed) : 1);
     movementYaw += turnAmount;
