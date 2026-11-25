@@ -11,6 +11,7 @@
 <style>
   /* 余白をなくし、3D画面をウィンドウいっぱいに表示します。 */
   body { margin: 0; overflow: hidden; background: #b9d9ef; }
+  canvas { touch-action: none; }
   /* キーボード操作の説明を左上に固定表示します。 */
   #help { position: fixed; top: 12px; left: 12px; z-index: 2; padding: 10px 14px; color: #fff; background: #17212dcc; border-radius: 8px; font: 16px sans-serif; }
   /* カメラ切り替えボタンの基本デザインです（現行HTMLでは未使用）。 */
@@ -35,37 +36,31 @@
   .panelPage { display: none; flex-direction: column; gap: 8px; }
   .panelPage.active { display: flex; }
   /* 一人称視点専用のコックピット表示です。 */
-  #cockpitOverlay { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #f4f6f8; font-family: sans-serif; }
+  #cockpitOverlay { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #f4f6f8; font-family: sans-serif; transform: translateX(var(--cockpit-shift, 0px)); }
   body.first-person #cockpitOverlay { display: block; }
   .cockpitPillar { position: absolute; top: -3%; width: 15%; height: 82%; background: linear-gradient(90deg, #111820 0%, #303941 55%, #151b21 100%); filter: drop-shadow(0 0 10px #0009); }
   .cockpitPillar.left { left: -2%; clip-path: polygon(0 0, 58% 0, 100% 100%, 0 88%); }
   .cockpitPillar.right { right: -2%; clip-path: polygon(42% 0, 100% 0, 100% 88%, 0 100%); }
-  .cockpitMirror { position: absolute; top: 40%; width: clamp(82px, 12vw, 170px); height: clamp(38px, 5vw, 62px); border: 5px solid #242b32; border-radius: 12px 12px 20px 20px; background: linear-gradient(145deg, #a9d0dc, #506b76 58%, #17242c); box-shadow: 0 5px 12px #0009, inset 0 0 10px #d8f5ff66; }
-  .cockpitMirror.left { left: 2.5%; transform: rotate(-8deg); }
-  .cockpitMirror.right { right: 2.5%; transform: rotate(8deg); }
-  .rearMirror { position: absolute; top: 7%; left: 50%; transform: translateX(-50%); width: clamp(120px, 18vw, 230px); height: 38px; border: 6px solid #222a30; border-radius: 10px 10px 18px 18px; background: linear-gradient(180deg, #a9c9d3, #526d77); box-shadow: 0 5px 12px #0009; }
   .dashboard { position: absolute; left: -4%; right: -4%; bottom: -5%; height: 28%; background: linear-gradient(180deg, #41484e 0%, #20262c 25%, #11161b 100%); clip-path: polygon(0 28%, 32% 0, 68% 0, 100% 28%, 100% 100%, 0 100%); box-shadow: 0 -10px 35px #0008; }
   .dashTrim { position: absolute; left: 23%; right: 23%; bottom: 23%; height: 3px; background: linear-gradient(90deg, transparent, #87919a, transparent); }
-  .speedGauge { position: absolute; left: 50%; bottom: 5.5%; transform: translateX(-50%); width: clamp(92px, 13vw, 150px); aspect-ratio: 1; border: 8px solid #080b0e; border-radius: 50%; background: radial-gradient(circle, #303b43 0%, #151a1f 72%); box-shadow: 0 0 0 3px #69737b, inset 0 0 16px #000; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .speedGauge { position: absolute; left: 43%; bottom: 5.5%; transform: translateX(-50%); width: clamp(92px, 13vw, 150px); aspect-ratio: 1; border: 8px solid #080b0e; border-radius: 50%; background: radial-gradient(circle, #303b43 0%, #151a1f 72%); box-shadow: 0 0 0 3px #69737b, inset 0 0 16px #000; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .speedGauge::before { content: ''; position: absolute; inset: 8px; border: 2px solid #9ca8af; border-radius: 50%; opacity: .7; }
   #cockpitSpeed { position: relative; font-size: clamp(22px, 3vw, 34px); font-weight: 700; font-variant-numeric: tabular-nums; }
   .gaugeUnit { position: relative; color: #bac4ca; font-size: 11px; letter-spacing: 1px; }
-  .steeringWheel { position: absolute; left: 50%; bottom: -7%; width: clamp(150px, 23vw, 270px); aspect-ratio: 1; transform: translateX(-50%); border: clamp(12px, 1.6vw, 20px) solid #111519; border-radius: 50%; box-shadow: 0 0 0 4px #4c545a, inset 0 0 0 4px #555d63, 0 8px 20px #000b; }
+  .steeringWheel { position: absolute; left: 62%; bottom: -7%; width: clamp(150px, 23vw, 270px); aspect-ratio: 1; transform: translateX(-50%); border: clamp(12px, 1.6vw, 20px) solid #111519; border-radius: 50%; box-shadow: 0 0 0 4px #4c545a, inset 0 0 0 4px #555d63, 0 8px 20px #000b; }
   .steeringHub { position: absolute; left: 50%; top: 50%; width: 35%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #56616a, #20262b 65%); border: 3px solid #111519; }
   .steeringSpoke { position: absolute; left: 50%; top: 50%; width: 12%; height: 43%; transform-origin: 50% 0; background: linear-gradient(90deg, #161b1f, #535b61, #161b1f); }
   .steeringSpoke.center { transform: translateX(-50%); }
   .steeringSpoke.left { transform: rotate(125deg); }
   .steeringSpoke.right { transform: rotate(-125deg); }
-  @media (max-width: 600px) { .dashboard { height: 24%; } .cockpitPillar { width: 12%; } .cockpitMirror { top: 36%; } }
+  @media (max-width: 600px) { .dashboard { height: 24%; } .cockpitPillar { width: 12%; } .steeringWheel { left: 64%; } .speedGauge { left: 38%; } }
 </style>
 </head>
 <body>
 <!-- キー操作の簡単な案内です。 -->
-<div id="help">↑ 前進　↓ 減速・後退　Q ブレーキ　← → ハンドル</div>
+<div id="help">↑ 前進　↓ 減速・後退　Q ブレーキ　← → ハンドル　画面ドラッグで視点</div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
-  <div class="cockpitMirror left"></div><div class="cockpitMirror right"></div>
-  <div class="rearMirror"></div>
   <div class="dashboard"><div class="dashTrim"></div></div>
   <div class="speedGauge"><span id="cockpitSpeed">0</span><span class="gaugeUnit">km/h</span></div>
   <div id="steeringWheel" class="steeringWheel"><div class="steeringSpoke center"></div><div class="steeringSpoke left"></div><div class="steeringSpoke right"></div><div class="steeringHub"></div></div>
@@ -234,6 +229,32 @@ for (const x of [-520, 520]) {
     wheels.push(wheel);
   }
 }
+
+// 後方・斜め後方を映すミラー用カメラと、車体に取り付ける鏡面を作ります。
+const mirrorViews = [];
+const mirrorMeshes = [];
+const mirrorFrameMaterial = new THREE.MeshStandardMaterial({ color: 0x20262c, roughness: 0.55, metalness: 0.25 });
+function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targetHeight = 128) {
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 36, height + 36, 30), mirrorFrameMaterial);
+  frame.position.set(x, y, z);
+  frame.rotation.y = Math.PI;
+  car.add(frame);
+  const target = new THREE.WebGLRenderTarget(targetWidth, targetHeight, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBFormat
+  });
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: target.texture }));
+  glass.position.set(x, y, z - 16);
+  glass.rotation.y = Math.PI;
+  car.add(glass);
+  mirrorMeshes.push(frame, glass);
+  const mirrorCamera = new THREE.PerspectiveCamera(76, targetWidth / targetHeight, 10, 120000);
+  mirrorViews.push({ camera: mirrorCamera, target, position: new THREE.Vector3(x, y, z - 20), yaw });
+}
+addRearViewMirror(180, 790, 1050, 420, 120, 0, 384, 128);
+addRearViewMirror(-1050, 560, 900, 300, 170, 0.48);
+addRearViewMirror(1050, 560, 900, 300, 170, -0.48);
 
 // 車の前後左右が分かるよう、車体の周囲に方角マークを表示します。
 // 車の周囲に方角を示すラベルを描画して取り付けます。
@@ -427,6 +448,35 @@ let fallSpeed = 0;
 let movementYaw = car.rotation.y;
 let cameraYaw = 0;
 let firstPersonView = false;
+let firstPersonLookYaw = 0;
+let firstPersonLookPitch = 0;
+let thirdPersonLookPitch = 0;
+let isDraggingView = false;
+let previousPointerX = 0;
+let previousPointerY = 0;
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  isDraggingView = true;
+  previousPointerX = event.clientX;
+  previousPointerY = event.clientY;
+  renderer.domElement.setPointerCapture(event.pointerId);
+});
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (!isDraggingView) return;
+  const deltaX = event.clientX - previousPointerX;
+  const deltaY = event.clientY - previousPointerY;
+  previousPointerX = event.clientX;
+  previousPointerY = event.clientY;
+  if (firstPersonView) {
+    firstPersonLookYaw = THREE.Math.clamp(firstPersonLookYaw + deltaX * 0.004, -1.35, 1.35);
+    firstPersonLookPitch = THREE.Math.clamp(firstPersonLookPitch - deltaY * 0.003, -0.55, 0.55);
+  } else {
+    cameraYaw -= deltaX * 0.004;
+    thirdPersonLookPitch = THREE.Math.clamp(thirdPersonLookPitch - deltaY * 0.003, -0.35, 0.55);
+  }
+});
+renderer.domElement.addEventListener('pointerup', () => { isDraggingView = false; });
+renderer.domElement.addEventListener('pointercancel', () => { isDraggingView = false; });
 document.getElementById("resetCarButton").addEventListener("click", () => {
   car.position.set(-1100, 234, 22000);
   car.rotation.set(0, Math.PI, 0);
@@ -441,8 +491,8 @@ const speedControl = document.getElementById('speedControl');
 const speedValue = document.getElementById('speedValue');
 const currentSpeedValue = document.getElementById("currentSpeedValue");
 speedControl.addEventListener('input', () => { speedValue.textContent = `${Number(speedControl.value).toFixed(1)}倍`; });
-document.getElementById('cameraLeft').addEventListener('click', () => { cameraYaw += Math.PI / 2; });
-document.getElementById('cameraRight').addEventListener('click', () => { cameraYaw -= Math.PI / 2; });
+document.getElementById('cameraLeft').addEventListener('click', () => { if (firstPersonView) firstPersonLookYaw = THREE.Math.clamp(firstPersonLookYaw - Math.PI / 2, -1.35, 1.35); else cameraYaw += Math.PI / 2; });
+document.getElementById('cameraRight').addEventListener('click', () => { if (firstPersonView) firstPersonLookYaw = THREE.Math.clamp(firstPersonLookYaw + Math.PI / 2, -1.35, 1.35); else cameraYaw -= Math.PI / 2; });
 document.getElementById('cameraMode').addEventListener('click', (event) => {
   firstPersonView = !firstPersonView;
   event.currentTarget.textContent = firstPersonView ? '三人称視点' : '一人称視点';
@@ -450,6 +500,7 @@ document.getElementById('cameraMode').addEventListener('click', (event) => {
 });
 const cockpitSpeed = document.getElementById('cockpitSpeed');
 const steeringWheel = document.getElementById('steeringWheel');
+const cockpitOverlay = document.getElementById('cockpitOverlay');
 // フレーム間の経過時間を測り、動きを画面更新頻度に左右されにくくします。
 let beamMode = "off";
 let nightMode = false;
@@ -583,6 +634,7 @@ function draw() {
   else speed *= Math.pow(0.985, dt * 60);
   const steering = (keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0);
   steeringWheel.style.transform = `translateX(-50%) rotate(${steering * 18}deg)`;
+  cockpitOverlay.style.setProperty('--cockpit-shift', `${-Math.sin(firstPersonView ? firstPersonLookYaw : 0) * Math.min(240, window.innerWidth * 0.12)}px`);
   if (steering !== 0) {
     const turnAmount = steering * 0.9 * dt * (Math.abs(speed) > 5 ? Math.sign(speed) : 1);
     movementYaw += turnAmount;
@@ -628,18 +680,31 @@ function draw() {
 
   // カメラの向きは車のハンドル操作から独立。ボタンで90度ずつ切り替えます。
   if (firstPersonView) {
-    const cameraPosition = car.localToWorld(new THREE.Vector3(-180, 590, 430));
-    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion);
+    const cameraPosition = car.localToWorld(new THREE.Vector3(180, 590, 430));
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(car.quaternion);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(car.quaternion);
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion).applyAxisAngle(up, firstPersonLookYaw).applyAxisAngle(right, -firstPersonLookPitch);
     camera.position.copy(cameraPosition);
     camera.lookAt(cameraPosition.clone().addScaledVector(forward, 5000));
   } else {
     const cameraBehind = new THREE.Vector3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
     const target = car.position.clone().add(new THREE.Vector3(0, 180, 0));
     const cameraPosition = car.position.clone().addScaledVector(cameraBehind, 3200);
-    cameraPosition.y += 1900;
+    cameraPosition.y += 1900 - thirdPersonLookPitch * 2800;
     camera.position.lerp(cameraPosition, 1 - Math.pow(0.001, dt));
     camera.lookAt(target);
   }
+  for (const mesh of mirrorMeshes) mesh.visible = false;
+  for (const view of mirrorViews) {
+    view.camera.position.copy(car.localToWorld(view.position.clone()));
+    const localRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, view.yaw, 0));
+    view.camera.quaternion.copy(car.getWorldQuaternion(new THREE.Quaternion())).multiply(localRotation);
+    renderer.setRenderTarget(view.target);
+    renderer.render(scene, view.camera);
+  }
+  renderer.setRenderTarget(null);
+  // 実物のミラーは一人称のときだけ車体に表示し、柱とハンドルは固定UIのままにします。
+  mirrorMeshes.forEach((mesh) => { mesh.visible = firstPersonView; });
   renderer.render(scene, camera);
 }
 draw();
