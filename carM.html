@@ -158,7 +158,7 @@ ground.rotation.x = -Math.PI / 2;
 ground.position.y = -320;
 ground.receiveShadow = true;
 scene.add(ground);
-const mountainMaterials = [0x526b5a, 0x607461, 0x71806b, 0x53666a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
+const mountainMaterials = [0x626963, 0x74756c, 0x858178, 0x5f6a68].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
 for (let index = 0, z = -90000; z <= 90000; index++, z += 30000) {
   for (const side of [-1, 1]) {
     const radius = 8500 + (index % 3) * 1200;
@@ -169,6 +169,51 @@ for (let index = 0, z = -90000; z <= 90000; index++, z += 30000) {
     mountain.receiveShadow = true;
     scene.add(mountain);
   }
+}
+
+// 道路沿いに切り立った岩肌を作り、落石の多い山道の景観にします。
+const cliffMaterials = [0x77736b, 0x898176, 0x6c706d, 0x9a9182].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
+const cliffRockGeometry = new THREE.DodecahedronGeometry(1, 0);
+for (let index = 0, z = -90000; z <= 90000; index++, z += 9000) {
+  for (const side of (index % 2 === 0 ? [1] : [-1, 1])) {
+    const offset = side * (roadHalfWidth + 5200 + (index % 3) * 500);
+    const cliff = new THREE.Mesh(cliffRockGeometry, cliffMaterials[index % cliffMaterials.length]);
+    cliff.position.copy(roadSidePoint(z, offset, 4200 + (index % 4) * 500));
+    cliff.scale.set(3600 + (index % 3) * 450, 5600 + (index % 4) * 600, 7200 + (index % 2) * 900);
+    cliff.rotation.set((index % 3 - 1) * 0.08, roadYaw(z) + index * 0.17, (index % 2 ? 1 : -1) * 0.05);
+    cliff.receiveShadow = true;
+    scene.add(cliff);
+
+    if (index % 2 === 1) {
+      const talusSize = 500 + (index % 4) * 150;
+      const talus = new THREE.Mesh(new THREE.DodecahedronGeometry(talusSize, 0), cliffMaterials[(index + 2) % cliffMaterials.length]);
+      talus.position.copy(roadSidePoint(z + 1500, side * (roadHalfWidth + 500), talusSize * 0.45));
+      talus.rotation.set(0.2, index * 0.61, -0.15);
+      talus.castShadow = true;
+      scene.add(talus);
+    }
+  }
+}
+
+// 落石と細かな破片をカーブの一部に散らします。
+const rockDebris = [
+  { z: -25500, lateral: -2450, radius: 900 },
+  { z: -25000, lateral: -900, radius: 520 },
+  { z: -24200, lateral: 850, radius: 720 },
+  { z: -23500, lateral: 2450, radius: 650 },
+  { z: -21600, lateral: 1550, radius: 430 },
+  { z: 12000, lateral: -3150, radius: 580 },
+  { z: 12000, lateral: 3200, radius: 460 }
+];
+for (let index = 0; index < rockDebris.length; index++) {
+  const debris = rockDebris[index];
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(debris.radius, 0), cliffMaterials[(index + 1) % cliffMaterials.length]);
+  rock.position.copy(roadSidePoint(debris.z, debris.lateral, debris.radius * 0.48));
+  rock.scale.set(1.15, 0.85 + (index % 2) * 0.25, 1.2);
+  rock.rotation.set(index * 0.18, index * 0.73, index * -0.12);
+  rock.castShadow = true;
+  rock.receiveShadow = true;
+  scene.add(rock);
 }
 
 // カーブに沿う道路面を帯状の三角形で作ります。
