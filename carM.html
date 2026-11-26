@@ -63,7 +63,7 @@
 </head>
 <body>
 <!-- キー操作の簡単な案内です。 -->
-<div id="help">↑ 前進　↓ 減速・後退　Q ブレーキ　← → ハンドル　画面ドラッグで視点</div>
+<div id="help">↑ 前進　↓ 減速・後退　Q ブレーキ　← → ハンドル　R リセット　L ライト　O ロー/ハイ切替</div>
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
@@ -87,9 +87,8 @@
     <div class="controlRow"><span>現在速度</span><strong id="currentSpeedValue">0 km/h</strong>
     </div>
     <div class="controlRow">
-      <span>ライト</span><button id="lowBeamButton" type="button" aria-pressed="false">ロービーム OFF</button><button id="highBeamButton" type="button" aria-pressed="false">ハイビーム OFF</button><button id="leftSignalButton" type="button" aria-pressed="false">← 左ウィンカー</button><button id="rightSignalButton" type="button" aria-pressed="false">右ウィンカー →</button>
+      <span>ウィンカー</span><button id="leftSignalButton" type="button" aria-pressed="false">← 左ウィンカー</button><button id="rightSignalButton" type="button" aria-pressed="false">右ウィンカー →</button>
     </div>
-    <div class="controlRow"><span>車の位置</span><button id="resetCarButton" type="button">車の位置をリセット</button></div>
   </div>
   <div id="macroPage" class="panelPage" role="tabpanel">
     <div class="controlRow">
@@ -470,7 +469,7 @@ renderer.domElement.addEventListener('pointermove', (event) => {
 });
 renderer.domElement.addEventListener('pointerup', () => { isDraggingView = false; });
 renderer.domElement.addEventListener('pointercancel', () => { isDraggingView = false; });
-document.getElementById("resetCarButton").addEventListener("click", () => {
+function resetCarPosition() {
   accidentConfirmed = false;
   document.getElementById('accidentOverlay').hidden = true;
   car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
@@ -482,7 +481,7 @@ document.getElementById("resetCarButton").addEventListener("click", () => {
   fallDirection = 0;
   movementYaw = roadForwardYaw(22000);
   for (const key in keys) keys[key] = false;
-});
+}
 // UI部品を取得し、スライダーやボタンの操作をゲーム状態へ反映します。
 const speedControl = document.getElementById('speedControl');
 const speedValue = document.getElementById('speedValue');
@@ -517,8 +516,6 @@ let beamMode = "off";
 let nightMode = false;
 let activeSignal = null;
 let signalElapsed = 0;
-const lowBeamButton = document.getElementById('lowBeamButton');
-const highBeamButton = document.getElementById('highBeamButton');
 const timeOfDayButton = document.getElementById('timeOfDayButton');
 const leftSignalButton = document.getElementById('leftSignalButton');
 const rightSignalButton = document.getElementById('rightSignalButton');
@@ -545,22 +542,28 @@ function setBeamMode(mode) {
   beamMode = beamMode === mode ? 'off' : mode;
   const lowOn = beamMode === 'low';
   const highOn = beamMode === 'high';
-  lowBeamButton.textContent = lowOn ? 'ロービーム ON' : 'ロービーム OFF';
-  highBeamButton.textContent = highOn ? 'ハイビーム ON' : 'ハイビーム OFF';
-  lowBeamButton.classList.toggle('active', lowOn);
-  highBeamButton.classList.toggle('active', highOn);
-  lowBeamButton.setAttribute('aria-pressed', String(lowOn));
-  highBeamButton.setAttribute('aria-pressed', String(highOn));
   for (const bulb of headlightBulbs) bulb.material.emissive.setHex(beamMode === 'off' ? 0x000000 : 0xffe48a);
   for (const spot of headlightSpots) {
     spot.intensity = lowOn ? 3 : highOn ? 8 : 0;
     spot.distance = lowOn ? 3500 : highOn ? 9000 : 0;
   }
 }
-lowBeamButton.addEventListener('click', () => setBeamMode('low'));
-highBeamButton.addEventListener('click', () => setBeamMode('high'));
 leftSignalButton.addEventListener('click', () => setSignal('left'));
 rightSignalButton.addEventListener('click', () => setSignal('right'));
+window.addEventListener('keydown', (event) => {
+  if (event.repeat) return;
+  const key = event.key.toLowerCase();
+  if (key === 'r') {
+    event.preventDefault();
+    resetCarPosition();
+  } else if (key === 'l') {
+    event.preventDefault();
+    setBeamMode(beamMode === 'off' ? 'low' : 'off');
+  } else if (key === 'o') {
+    event.preventDefault();
+    setBeamMode(beamMode === 'low' ? 'high' : 'low');
+  }
+});
 
 const clock = new THREE.Clock();
 // car3.html と同じ車種・速度設定を使い、対向車線の道路端に出します。
