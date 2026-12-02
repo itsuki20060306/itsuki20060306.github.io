@@ -63,7 +63,7 @@
 </head>
 <body>
 <!-- キー操作の簡単な案内です。 -->
-<div id="help">↑ 前進　↓ 減速・後退　Q ブレーキ　← → ハンドル　R リセット　L ライト　O ロー/ハイ切替</div>
+<div id="help">W 前進　S 減速・後退　Q ブレーキ　A / D ハンドル　R リセット　L ライト　O ロー/ハイ切替</div>
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
@@ -396,7 +396,7 @@ addDirectionMark('S', 0, -1450);
 // 押されているキーを記録し、押下・解放・ウィンドウ離脱を追跡します。
 const keys = Object.create(null);
 window.addEventListener('keydown', (event) => {
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) event.preventDefault();
+  if (['KeyW', 'KeyS', 'KeyA', 'KeyD'].includes(event.code)) event.preventDefault();
   keys[event.key] = true;
   keys[event.code] = true;
 });
@@ -681,8 +681,8 @@ function draw() {
       oncomingCars.splice(index, 1);
     }
   }
-  // Qキーを押している間は前後進を問わず、↓キーで前進を減速する間もブレーキランプを点灯します。
-  const braking = keys.KeyQ || (keys.ArrowDown && speed > 0);
+  // Qキーを押している間は前後進を問わず、Sキーで前進を減速する間もブレーキランプを点灯します。
+  const braking = keys.KeyQ || (keys.KeyS && speed > 0);
   for (const lamp of rearLamps) {
     lamp.material.emissive.setHex(braking ? 0xff0000 : 0x000000);
     lamp.material.color.setHex(braking ? 0xff2525 : 0x4d0808);
@@ -696,16 +696,16 @@ function draw() {
       lamp.material.color.setHex(on ? 0xffb21c : 0x5a3200);
     }
   }
-  // ↑キーでNマーク方向へ前進し、↓キーで減速して停止後は後退します。
+  // WキーでNマーク方向へ前進し、Sキーで減速して停止後は後退します。
   currentSpeedValue.textContent = `${Math.abs(speed * 0.0036).toFixed(1)} km/h`;
   cockpitSpeed.textContent = `${Math.abs(speed * 0.0036).toFixed(0)}`;
   const speedMultiplier = Number(speedControl.value);
   const maxSpeed = 11111.11 * speedMultiplier;
-  if (keys.ArrowUp && !keys.KeyQ) speed = Math.min(speed + 1800 * speedMultiplier * dt, maxSpeed);
+  if (keys.KeyW && !keys.KeyQ) speed = Math.min(speed + 1800 * speedMultiplier * dt, maxSpeed);
   else if (keys.KeyQ) speed = Math.abs(speed) < 1100 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 1100 * speedMultiplier * dt;
-  else if (keys.ArrowDown) speed = Math.max(speed - 1100 * speedMultiplier * dt, -1000 * speedMultiplier);
+  else if (keys.KeyS) speed = Math.max(speed - 1100 * speedMultiplier * dt, -1000 * speedMultiplier);
   else speed *= Math.pow(0.985, dt * 60);
-  const steering = (keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0);
+  const steering = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
   steeringWheel.style.transform = `translateX(-50%) rotate(${steering * 18}deg)`;
   cockpitOverlay.style.setProperty('--cockpit-shift', `${-Math.sin(firstPersonView ? firstPersonLookYaw : 0) * Math.min(240, window.innerWidth * 0.12)}px`);
   if (steering !== 0) {
