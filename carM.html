@@ -187,7 +187,7 @@ function addRoadsideTerrain(side, width, lateralSegments, material, heightAt) {
   for (let row = 0; row <= longitudinalSegments; row++) {
     const z = -roadHalfLength + (roadHalfLength * 2 * row) / longitudinalSegments;
     for (let column = 0; column <= lateralSegments; column++) {
-      const distance = 150 + width * column / lateralSegments;
+      const distance = width * column / lateralSegments;
       const point = roadSidePoint(z, side * (roadHalfWidth + distance), heightAt(distance, z));
       positions.push(point.x, point.y, point.z);
       if (row < longitudinalSegments && column < lateralSegments) {
@@ -212,11 +212,11 @@ addRoadsideTerrain(1, 34000, 34, mountainMaterial, (distance, z) => {
   const ridge = 8200 + 1300 * Math.sin(z * 0.000055) + 650 * Math.sin(z * 0.00013 + 1.7);
   return ridge * (1 - Math.exp(-distance / 7200));
 });
-addRoadsideTerrain(-1, 15000, 30, cliffMaterial, (distance, z) => {
-  const cliffTop = 10000 + 900 * Math.sin(z * 0.000045 + 0.8) + 450 * Math.sin(z * 0.00011);
-  const t = Math.min(1, distance / 2200);
-  const steepRise = t * t * (3 - 2 * t);
-  return cliffTop * steepRise;
+addRoadsideTerrain(-1, 15000, 60, cliffMaterial, (distance, z) => {
+  const cliffDepth = 14000 + 900 * Math.sin(z * 0.000045 + 0.8) + 450 * Math.sin(z * 0.00011);
+  const t = Math.min(1, distance / 1200);
+  const steepDrop = t * t * (3 - 2 * t);
+  return -cliffDepth * steepDrop;
 });
 // カーブに沿う道路面を帯状の三角形で作ります。
 const asphalt = new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: 0.95, side: THREE.DoubleSide });
