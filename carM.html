@@ -98,6 +98,7 @@
       <input id="speedControl" type="range" min="0.5" max="3" step="0.5" value="1">
       <span id="speedValue">1.0倍</span>
     </div>
+    <div class="controlRow"><span>相手のライト</span><button id="trafficHeadlightToggleButton" type="button" aria-pressed="false">点灯</button></div>
     <div class="controlRow"><span>現在速度</span><strong id="currentSpeedValue">0 km/h</strong>
     </div>
     <div class="controlRow">
@@ -566,6 +567,7 @@ guardrailToggle.addEventListener('click', () => {
 });
 // フレーム間の経過時間を測り、動きを画面更新頻度に左右されにくくします。
 let beamMode = "off";
+let trafficBeamOn = false;
 let nightMode = false;
 let activeSignal = null;
 let signalElapsed = 0;
@@ -591,16 +593,42 @@ timeOfDayButton.addEventListener('click', () => {
   timeOfDayButton.classList.toggle('active', nightMode);
   timeOfDayButton.setAttribute('aria-pressed', String(nightMode));
 });
+function updateTrafficHeadlights(vehicle) {
+  for (const bulb of vehicle.userData.headlightBulbs || []) {
+    bulb.material.emissive.setHex(trafficBeamOn ? 0xffe48a : 0x000000);
+    bulb.material.emissiveIntensity = 3.5;
+  }
+  for (const spot of vehicle.userData.headlightSpots || []) {
+    spot.intensity = trafficBeamOn ? 30 : 0;
+    spot.distance = trafficBeamOn ? 24000 : 0;
+    spot.angle = Math.PI / 4;
+    spot.penumbra = 0.4;
+  }
+}
+function setTrafficBeamOn(enabled) {
+  trafficBeamOn = enabled;
+  for (const vehicle of oncomingCars) updateTrafficHeadlights(vehicle);
+  const button = document.getElementById('trafficHeadlightToggleButton');
+  button.textContent = enabled ? '消灯' : '点灯';
+  button.setAttribute('aria-pressed', String(enabled));
+  button.classList.toggle('active', enabled);
+}
 function setBeamMode(mode) {
   beamMode = beamMode === mode ? 'off' : mode;
   const lowOn = beamMode === 'low';
   const highOn = beamMode === 'high';
-  for (const bulb of headlightBulbs) bulb.material.emissive.setHex(beamMode === 'off' ? 0x000000 : 0xffe48a);
+  for (const bulb of headlightBulbs) {
+    bulb.material.emissive.setHex(beamMode === 'off' ? 0x000000 : 0xffe48a);
+    bulb.material.emissiveIntensity = highOn ? 3.5 : 2.2;
+  }
   for (const spot of headlightSpots) {
-    spot.intensity = lowOn ? 3 : highOn ? 8 : 0;
-    spot.distance = lowOn ? 3500 : highOn ? 9000 : 0;
+    spot.intensity = lowOn ? 9 : highOn ? 22 : 0;
+    spot.distance = lowOn ? 7000 : highOn ? 16000 : 0;
+    spot.angle = lowOn ? Math.PI / 6 : Math.PI / 5;
+    spot.penumbra = 0.35;
   }
 }
+document.getElementById('trafficHeadlightToggleButton').addEventListener('click', () => setTrafficBeamOn(!trafficBeamOn));
 leftSignalButton.addEventListener('click', () => setSignal('left'));
 rightSignalButton.addEventListener('click', () => setSignal('right'));
 window.addEventListener('keydown', (event) => {
@@ -632,6 +660,8 @@ function makeTrafficCar() {
   };
   const cfg = configs[kind];
   const vehicle = new THREE.Group();
+  vehicle.userData.headlightBulbs = [];
+  vehicle.userData.headlightSpots = [];
   if (kind !== 'bicycle') {
     const shell = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, cfg.height, cfg.length), new THREE.MeshStandardMaterial({ color: [0x2878c7, 0xf4c542, 0xeeeeee, 0x38a06c][Math.floor(Math.random() * 4)], roughness: 0.55 }));
     shell.position.y = -20;
@@ -680,6 +710,22 @@ function makeTrafficCar() {
       vehicle.add(wheel);
     }
   }
+  // 対向車の前照灯と照射ライトを車体の前端に取り付けます。
+  const trafficBulbMaterial = new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0x000000, emissiveIntensity: 2.5 });
+  for (const x of (cfg.width > 400 ? [-cfg.width * 0.32, cfg.width * 0.32] : [0])) {
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(130, 90, 35), trafficBulbMaterial.clone());
+    bulb.position.set(x, cfg.height * 0.18, cfg.length / 2 + 12);
+    vehicle.add(bulb);
+    vehicle.userData.headlightBulbs.push(bulb);
+  }
+  const trafficLightTarget = new THREE.Object3D();
+  trafficLightTarget.position.set(0, cfg.height * 0.12, cfg.length / 2 + 8000);
+  vehicle.add(trafficLightTarget);
+  const trafficSpot = new THREE.SpotLight(0xffefc4, 0, 13000, Math.PI / 5, 0.4, 1.2);
+  trafficSpot.position.set(0, cfg.height * 0.18, cfg.length / 2);
+  trafficSpot.target = trafficLightTarget;
+  vehicle.add(trafficSpot);
+  vehicle.userData.headlightSpots.push(trafficSpot);
   vehicle.scale.setScalar(size * (kind === 'bicycle' ? 1 : 1.7));
   vehicle.userData.travelSpeed = speed;
   vehicle.userData.laneChangeRate = kind === 'truck' ? 1 : kind === 'bicycle' ? 4 : 3;
@@ -695,6 +741,7 @@ function makeTrafficCar() {
   vehicle.rotation.y = roadYaw(vehicle.userData.alongZ);
   scene.add(vehicle);
   oncomingCars.push(vehicle);
+  updateTrafficHeadlights(vehicle);
 }
 document.getElementById('spawnTrafficButton').addEventListener('click', makeTrafficCar);
 document.getElementById('trafficSize').addEventListener('input', (event) => { document.getElementById('trafficSizeValue').textContent = `${Number(event.target.value).toFixed(1)}倍`; });
