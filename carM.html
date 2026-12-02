@@ -14,7 +14,10 @@
   canvas { touch-action: none; }
   /* キーボード操作の説明を左上に固定表示します。 */
   #help { position: fixed; top: 12px; left: 12px; z-index: 2; padding: 10px 14px; color: #fff; background: #17212dcc; border-radius: 8px; font: 16px sans-serif; }
-  #driveModeDisplay { position: fixed; left: 12px; top: 50%; transform: translateY(-50%); z-index: 2; padding: 12px 16px; min-width: 110px; text-align: center; color: #fff; background: #17212ddd; border: 2px solid #91a4b3; border-radius: 10px; font: 700 22px sans-serif; }
+  #driveModeDisplay { position: fixed; left: 12px; top: 50%; transform: translateY(-50%); z-index: 2; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; color: #fff; background: #17212ddd; border: 2px solid #91a4b3; border-radius: 10px; font: 700 22px sans-serif; }
+  .driveModeRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 58px; }
+  .driveModeDot { width: 12px; height: 12px; border: 2px solid #91a4b3; border-radius: 50%; }
+  .driveModeRow.active .driveModeDot { background: #fff; box-shadow: 0 0 8px #fff; }
   /* カメラ切り替えボタンの基本デザインです（現行HTMLでは未使用）。 */
   #cameraButton { position: fixed; top: 12px; right: 12px; padding: 11px 16px; border: 0; border-radius: 8px; color: white; background: #17212dcc; font: 16px sans-serif; cursor: pointer; }
   /* カメラボタンにマウスを載せたときの色です。 */
@@ -65,7 +68,11 @@
 <body>
 <!-- キー操作の簡単な案内です。 -->
 <div id="help">W アクセル　S 前進 / P / 後進切替　Q ブレーキ　A / D ハンドル　R リセット　L ライト　O ロー/ハイ切替</div>
-<div id="driveModeDisplay" aria-live="polite">前進</div>
+<div id="driveModeDisplay" aria-label="シフト位置" aria-live="polite">
+  <div class="driveModeRow" data-mode="forward">D<span class="driveModeDot"></span></div>
+  <div class="driveModeRow" data-mode="parking">P<span class="driveModeDot"></span></div>
+  <div class="driveModeRow" data-mode="reverse">R<span class="driveModeDot"></span></div>
+</div>
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
@@ -400,7 +407,9 @@ const keys = Object.create(null);
 let driveMode = 'forward';
 const driveModeDisplay = document.getElementById('driveModeDisplay');
 function updateDriveModeDisplay() {
-  driveModeDisplay.textContent = driveMode === 'forward' ? '前進' : driveMode === 'reverse' ? '後進' : 'パーキング';
+  driveModeDisplay.querySelectorAll('.driveModeRow').forEach((row) => {
+    row.classList.toggle('active', row.dataset.mode === driveMode);
+  });
 }
 window.addEventListener('keydown', (event) => {
   if (['KeyW', 'KeyS', 'KeyA', 'KeyD'].includes(event.code)) event.preventDefault();
