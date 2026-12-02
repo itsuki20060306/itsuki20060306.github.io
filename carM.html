@@ -176,20 +176,48 @@ function roadCoordinates(x, z) {
   return { alongZ, lateral, slope, scale, sideX, sideZ };
 }
 
-// 道路右側の山を配置します。左側と地面は表示しません。
-const mountainMaterials = [0x626963, 0x74756c, 0x858178, 0x5f6a68].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
-
-// 右側の山並みを道路のカーブに沿わせます。
-for (let index = 0, z = -90000; z <= 90000; index++, z += 9000) {
-  const slopeHeight = 12500 + (index % 3) * 1200;
-  const rightMountain = new THREE.Mesh(new THREE.ConeGeometry(10500, slopeHeight, 7), mountainMaterials[(index + 1) % mountainMaterials.length]);
-  rightMountain.position.copy(roadSidePoint(z, roadHalfWidth + 19000, slopeHeight / 2 - 320));
-  rightMountain.rotation.y = roadYaw(z) + Math.PI / 7;
-  rightMountain.scale.set(1.25, 1, 1.8);
-  rightMountain.receiveShadow = true;
-  scene.add(rightMountain);
+// 山と崖を道路の両側に沿う、途切れのない地形として作ります。
+const mountainMaterial = new THREE.MeshStandardMaterial({ color: 0x626963, roughness: 1, side: THREE.DoubleSide });
+const cliffMaterial = new THREE.MeshStandardMaterial({ color: 0x77736b, roughness: 1, side: THREE.DoubleSide });
+function addRoadsideTerrain(side, width, lateralSegments, material, heightAt) {
+  const longitudinalSegments = 400;
+  const rowSize = lateralSegments + 1;
+  const positions = [];
+  const indices = [];
+  for (let row = 0; row <= longitudinalSegments; row++) {
+    const z = -roadHalfLength + (roadHalfLength * 2 * row) / longitudinalSegments;
+    for (let column = 0; column <= lateralSegments; column++) {
+      const distance = 150 + width * column / lateralSegments;
+      const point = roadSidePoint(z, side * (roadHalfWidth + distance), heightAt(distance, z));
+      positions.push(point.x, point.y, point.z);
+      if (row < longitudinalSegments && column < lateralSegments) {
+        const a = row * rowSize + column;
+        const b = a + rowSize;
+        const c = a + 1;
+        const d = b + 1;
+        indices.push(a, b, c, c, b, d);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.addAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const terrain = new THREE.Mesh(geometry, material);
+  terrain.receiveShadow = true;
+  terrain.castShadow = true;
+  scene.add(terrain);
 }
-
+addRoadsideTerrain(1, 34000, 34, mountainMaterial, (distance, z) => {
+  const ridge = 8200 + 1300 * Math.sin(z * 0.000055) + 650 * Math.sin(z * 0.00013 + 1.7);
+  return ridge * (1 - Math.exp(-distance / 7200));
+});
+addRoadsideTerrain(-1, 15000, 30, cliffMaterial, (distance, z) => {
+  const cliffTop = 10000 + 900 * Math.sin(z * 0.000045 + 0.8) + 450 * Math.sin(z * 0.00011);
+  const t = Math.min(1, distance / 2200);
+  const steepRise = t * t * (3 - 2 * t);
+  return cliffTop * steepRise;
+});
 // カーブに沿う道路面を帯状の三角形で作ります。
 const asphalt = new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: 0.95, side: THREE.DoubleSide });
 const roadVertices = [];
