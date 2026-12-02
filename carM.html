@@ -37,6 +37,10 @@
   #controls button.active { background: #d18a16; }
   #accidentOverlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; pointer-events: none; background: #0005; }
   #accidentOverlay[hidden] { display: none; }
+  #goalOverlay { position: fixed; inset: 0; z-index: 11; display: grid; place-items: center; pointer-events: none; overflow: hidden; }
+  #goalOverlay[hidden] { display: none; }
+  #goalOverlay span { color: #ffd54a; font: 900 clamp(56px, 11vw, 150px)/1 sans-serif; letter-spacing: .12em; -webkit-text-stroke: 2px #fff2bd; text-shadow: 0 5px 0 #a96500, 0 8px 18px #000b, 0 0 28px #ffc400; animation: goalFall 1.8s cubic-bezier(.2,.8,.25,1) forwards; }
+  @keyframes goalFall { from { transform: translateY(-65vh) scale(.85); opacity: 0; } 65% { opacity: 1; } to { transform: translateY(0) scale(1); opacity: 1; } }
   #accidentOverlay span { font: 900 clamp(56px, 11vw, 150px)/1 sans-serif; letter-spacing: .08em; background: linear-gradient(90deg, #ff3030, #ffb52e, #fff333, #39d353, #35b8ff, #a45cff, #ff4fd8, #ff3030); background-size: 300% 100%; color: transparent; background-clip: text; -webkit-background-clip: text; -webkit-text-stroke: 2px #fff; filter: drop-shadow(0 5px 12px #000); animation: rainbowShift 2.5s linear infinite; }
   @keyframes rainbowShift { to { background-position: 300% 0; } }
   .panelTabs { display: flex; gap: 6px; }
@@ -74,6 +78,7 @@
   <div class="driveModeRow" data-mode="reverse">R<span class="driveModeDot"></span></div>
 </div>
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
+<div id="goalOverlay" hidden><span>事故回避</span></div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
   <div class="dashboard"><div class="dashTrim"></div></div>
@@ -130,6 +135,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 let accidentConfirmed = false;
+let goalReached = false;
 
 // 空と地面からの環境光、および影を作る太陽光を追加します。
 const ambientLight = new THREE.HemisphereLight(0xffffff, 0x64745a, 2);
@@ -260,6 +266,28 @@ for (const endZ of [-roadHalfLength, roadHalfLength]) {
     guardrailMeshes.push(post);
   }
 }
+
+// 道路の奥にゴールテープとアーチを設置します。
+const finishZ = -roadHalfLength + 7000;
+const finishGold = new THREE.MeshStandardMaterial({ color: 0xffc928, metalness: 0.55, roughness: 0.3, emissive: 0x6b3d00 });
+const finishWhite = new THREE.MeshStandardMaterial({ color: 0xfff4ce, roughness: 0.45 });
+const finishPostGeometry = new THREE.BoxGeometry(180, 2600, 180);
+for (const side of [-1, 1]) {
+  const post = new THREE.Mesh(finishPostGeometry, finishGold);
+  post.position.copy(roadSidePoint(finishZ, side * (roadHalfWidth + 250), 1300));
+  post.rotation.y = roadYaw(finishZ);
+  scene.add(post);
+}
+for (let lateral = -roadHalfWidth; lateral < roadHalfWidth; lateral += 500) {
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(510, 180, 90), Math.floor((lateral + roadHalfWidth) / 500) % 2 === 0 ? finishWhite : finishGold);
+  tape.position.copy(roadSidePoint(finishZ, lateral + 250, 1900));
+  tape.rotation.y = roadYaw(finishZ);
+  scene.add(tape);
+}
+const finishStripe = new THREE.Mesh(new THREE.BoxGeometry(roadHalfWidth * 2, 18, 220), finishGold);
+finishStripe.position.copy(roadSidePoint(finishZ, 0, 8));
+finishStripe.rotation.y = roadYaw(finishZ);
+scene.add(finishStripe);
 
 // 道路の中央に破線を引き、カーブの向きを分かりやすくします。
 const paint = new THREE.MeshStandardMaterial({ color: 0xf4f0d8, roughness: 0.8 });
@@ -493,6 +521,8 @@ renderer.domElement.addEventListener('pointercancel', () => { isDraggingView = f
 function resetCarPosition() {
   accidentConfirmed = false;
   document.getElementById('accidentOverlay').hidden = true;
+  document.getElementById('goalOverlay').hidden = true;
+  goalReached = false;
   car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
   car.position.y = 234;
   car.rotation.set(0, roadForwardYaw(22000), 0);
@@ -669,6 +699,12 @@ function makeTrafficCar() {
 document.getElementById('spawnTrafficButton').addEventListener('click', makeTrafficCar);
 document.getElementById('trafficSize').addEventListener('input', (event) => { document.getElementById('trafficSizeValue').textContent = `${Number(event.target.value).toFixed(1)}倍`; });
 document.getElementById('trafficSpeed').addEventListener('input', (event) => { document.getElementById('trafficSpeedValue').textContent = `${event.target.value} km/h`; });
+function finishCourse() {
+  goalReached = true;
+  speed = 0;
+  for (const key in keys) keys[key] = false;
+  document.getElementById('goalOverlay').hidden = false;
+}
 function confirmAccident() {
   accidentConfirmed = true;
   speed = 0;
@@ -678,12 +714,17 @@ function confirmAccident() {
 // 毎フレーム呼び出され、運転・路面判定・カメラを更新して描画します。
 function draw() {
   requestAnimationFrame(draw);
-  if (accidentConfirmed) {
+  if (accidentConfirmed || goalReached) {
     renderer.render(scene, camera);
     return;
   }
     const dt = Math.min(clock.getDelta(), 0.05);
   const playerRoadPosition = roadCoordinates(car.position.x, car.position.z);
+  if (playerRoadPosition.alongZ <= finishZ && Math.abs(playerRoadPosition.lateral) < roadHalfWidth) {
+    finishCourse();
+    renderer.render(scene, camera);
+    return;
+  }
   for (let index = oncomingCars.length - 1; index >= 0; index--) {
     const vehicle = oncomingCars[index];
     vehicle.userData.alongZ += vehicle.userData.travelSpeed * dt;
