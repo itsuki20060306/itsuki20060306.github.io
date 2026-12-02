@@ -14,6 +14,7 @@
   canvas { touch-action: none; }
   /* キーボード操作の説明を左上に固定表示します。 */
   #help { position: fixed; top: 12px; left: 12px; z-index: 2; padding: 10px 14px; color: #fff; background: #17212dcc; border-radius: 8px; font: 16px sans-serif; }
+  #driveModeDisplay { position: fixed; left: 12px; top: 50%; transform: translateY(-50%); z-index: 2; padding: 12px 16px; min-width: 110px; text-align: center; color: #fff; background: #17212ddd; border: 2px solid #91a4b3; border-radius: 10px; font: 700 22px sans-serif; }
   /* カメラ切り替えボタンの基本デザインです（現行HTMLでは未使用）。 */
   #cameraButton { position: fixed; top: 12px; right: 12px; padding: 11px 16px; border: 0; border-radius: 8px; color: white; background: #17212dcc; font: 16px sans-serif; cursor: pointer; }
   /* カメラボタンにマウスを載せたときの色です。 */
@@ -63,7 +64,8 @@
 </head>
 <body>
 <!-- キー操作の簡単な案内です。 -->
-<div id="help">W 前進　S 減速・後退　Q ブレーキ　A / D ハンドル　R リセット　L ライト　O ロー/ハイ切替</div>
+<div id="help">W アクセル　S 前進 / P / 後進切替　Q ブレーキ　A / D ハンドル　R リセット　L ライト　O ロー/ハイ切替</div>
+<div id="driveModeDisplay" aria-live="polite">前進</div>
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
@@ -395,8 +397,18 @@ addDirectionMark('S', 0, -1450);
 
 // 押されているキーを記録し、押下・解放・ウィンドウ離脱を追跡します。
 const keys = Object.create(null);
+let driveMode = 'forward';
+const driveModeDisplay = document.getElementById('driveModeDisplay');
+function updateDriveModeDisplay() {
+  driveModeDisplay.textContent = driveMode === 'forward' ? '前進' : driveMode === 'reverse' ? '後進' : 'パーキング';
+}
 window.addEventListener('keydown', (event) => {
   if (['KeyW', 'KeyS', 'KeyA', 'KeyD'].includes(event.code)) event.preventDefault();
+  if (event.code === 'KeyS' && !event.repeat) {
+    driveMode = driveMode === 'forward' ? 'parking' : driveMode === 'parking' ? 'reverse' : 'forward';
+    if (driveMode === 'parking') speed = 0;
+    updateDriveModeDisplay();
+  }
   keys[event.key] = true;
   keys[event.code] = true;
 });
@@ -476,6 +488,8 @@ function resetCarPosition() {
   car.position.y = 234;
   car.rotation.set(0, roadForwardYaw(22000), 0);
   speed = 0;
+  driveMode = 'forward';
+  updateDriveModeDisplay();
   falling = false;
   fallSpeed = 0;
   fallDirection = 0;
@@ -681,11 +695,12 @@ function draw() {
       oncomingCars.splice(index, 1);
     }
   }
-  // Qキーを押している間は前後進を問わず、Sキーで前進を減速する間もブレーキランプを点灯します。
-  const braking = keys.KeyQ || (keys.KeyS && speed > 0);
+  // Qキーでブレーキをかけ、後進中は赤ランプを点灯します。
+  const braking = keys.KeyQ;
+  const reverseLamp = driveMode === 'reverse' && speed < -1;
   for (const lamp of rearLamps) {
-    lamp.material.emissive.setHex(braking ? 0xff0000 : 0x000000);
-    lamp.material.color.setHex(braking ? 0xff2525 : 0x4d0808);
+    lamp.material.emissive.setHex(braking || reverseLamp ? 0xff0000 : 0x000000);
+    lamp.material.color.setHex(braking || reverseLamp ? 0xff2525 : 0x4d0808);
   }
   signalElapsed += dt;
   const signalLit = activeSignal !== null && Math.floor(signalElapsed / 0.45) % 2 === 0;
@@ -696,14 +711,14 @@ function draw() {
       lamp.material.color.setHex(on ? 0xffb21c : 0x5a3200);
     }
   }
-  // WキーでNマーク方向へ前進し、Sキーで減速して停止後は後退します。
+  // Wキーでアクセルを踏み、Sキーで切り替えたギアに応じて加速します。
   currentSpeedValue.textContent = `${Math.abs(speed * 0.0036).toFixed(1)} km/h`;
   cockpitSpeed.textContent = `${Math.abs(speed * 0.0036).toFixed(0)}`;
   const speedMultiplier = Number(speedControl.value);
   const maxSpeed = 11111.11 * speedMultiplier;
-  if (keys.KeyW && !keys.KeyQ) speed = Math.min(speed + 1800 * speedMultiplier * dt, maxSpeed);
+  if (keys.KeyW && !keys.KeyQ && driveMode === 'forward') speed = Math.min(speed + 1800 * speedMultiplier * dt, maxSpeed);
+  else if (keys.KeyW && !keys.KeyQ && driveMode === 'reverse') speed = Math.max(speed - 1800 * speedMultiplier * dt, -1000 * speedMultiplier);
   else if (keys.KeyQ) speed = Math.abs(speed) < 1100 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 1100 * speedMultiplier * dt;
-  else if (keys.KeyS) speed = Math.max(speed - 1100 * speedMultiplier * dt, -1000 * speedMultiplier);
   else speed *= Math.pow(0.985, dt * 60);
   const steering = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
   steeringWheel.style.transform = `translateX(-50%) rotate(${steering * 18}deg)`;
