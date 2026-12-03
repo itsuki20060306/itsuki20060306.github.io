@@ -119,6 +119,7 @@
     <div class="controlRow"><label for="trafficType">対向車</label><select id="trafficType"><option value="car">普通</option><option value="truck">トラック</option><option value="bicycle">自転車</option></select><button id="spawnTrafficButton" type="button">車を発生</button></div>
     <div class="controlRow"><label for="trafficSize">大きさ</label><input id="trafficSize" type="range" min="0.6" max="1.6" step="0.1" value="1"><span id="trafficSizeValue">1.0倍</span></div>
     <div class="controlRow"><label for="trafficSpeed">速度</label><input id="trafficSpeed" type="range" min="5" max="72" step="1" value="20"><span id="trafficSpeedValue">20 km/h</span></div>
+    <div class="controlRow"><span>デバッグモード</span><button id="debugModeToggle" type="button" aria-pressed="false">off</button></div>
     <div class="controlRow"><span>ガードレール</span><button id="guardrailToggle" type="button" aria-pressed="true">ガードレールを消す</button></div>
   </div>
 </div>
@@ -335,6 +336,52 @@ scene.add(car);
 car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
 car.position.y = 234;
 car.scale.setScalar(1.7);
+// 道路座標に沿った20×20の地面グリッドを車の周囲に配置します。
+const groundGridSize = 20;
+const groundCellSize = 500;
+const groundGridTiles = [];
+const passedGroundCells = new Set();
+let groundGridCenterLateral = null;
+let groundGridCenterAlong = null;
+function updateGroundGrid(roadPosition) {
+  const currentLateralCell = Math.floor(roadPosition.lateral / groundCellSize);
+  const currentAlongCell = Math.floor(roadPosition.alongZ / groundCellSize);
+  if (groundGridCenterLateral === currentLateralCell && groundGridCenterAlong === currentAlongCell) return;
+  groundGridCenterLateral = currentLateralCell;
+  groundGridCenterAlong = currentAlongCell;
+  for (const tile of groundGridTiles) {
+    const lateralCell = currentLateralCell + tile.gridX - groundGridSize / 2;
+    const alongCell = currentAlongCell + tile.gridZ - groundGridSize / 2;
+    const lateralStart = lateralCell * groundCellSize;
+    const lateralEnd = lateralStart + groundCellSize;
+    const alongStart = alongCell * groundCellSize;
+    const alongEnd = alongStart + groundCellSize;
+    const corners = [
+      roadSidePoint(alongStart, lateralStart, 120),
+      roadSidePoint(alongStart, lateralEnd, 120),
+      roadSidePoint(alongEnd, lateralEnd, 120),
+      roadSidePoint(alongEnd, lateralStart, 120)
+    ];
+    const positions = [];
+    for (const point of corners) positions.push(point.x, point.y, point.z);
+    tile.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    tile.geometry.computeBoundingSphere();
+    tile.userData.cellKey = `${lateralCell},${alongCell}`;
+    tile.material.color.setHex(passedGroundCells.has(tile.userData.cellKey) ? 0x39ff62 : 0xf0f6ff);
+  }
+}
+for (let gridZ = 0; gridZ < groundGridSize; gridZ++) {
+  for (let gridX = 0; gridX < groundGridSize; gridX++) {
+    const geometry = new THREE.BufferGeometry();
+    const material = new THREE.LineBasicMaterial({ color: 0xf0f6ff, transparent: true, opacity: 0.95 });
+    const tile = new THREE.LineLoop(geometry, material);
+    tile.userData.gridX = gridX;
+    tile.userData.gridZ = gridZ;
+    tile.userData.cellKey = '';
+    scene.add(tile);
+    groundGridTiles.push(tile);
+  }
+}
 // Nマークが車の前に来るよう、車体とマークを一緒に180度回転します。
 car.rotation.y = roadForwardYaw(22000);
 // 操作車は山道のスタート地点に配置します。
@@ -431,6 +478,7 @@ addRearViewMirror(1050, 560, 900, 300, 170, -0.48);
 
 // 車の前後左右が分かるよう、車体の周囲に方角マークを表示します。
 // 車の周囲に方角を示すラベルを描画して取り付けます。
+const directionMarks = [];
 function addDirectionMark(label, x, z) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -452,7 +500,9 @@ function addDirectionMark(label, x, z) {
   const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
   mark.position.set(x, 780, z);
   mark.scale.set(240, 240, 1);
+  mark.visible = false;
   car.add(mark);
+  directionMarks.push(mark);
 }
 addDirectionMark('N', 0, 1450);
 addDirectionMark('E', -850, 0);
@@ -509,6 +559,14 @@ function showControlPage(page) {
 }
 carTab.addEventListener("click", () => showControlPage("car"));
 macroTab.addEventListener("click", () => showControlPage("macro"));
+const debugModeToggle = document.getElementById("debugModeToggle");
+debugModeToggle.addEventListener("click", () => {
+  const enabled = debugModeToggle.getAttribute("aria-pressed") !== "true";
+  debugModeToggle.setAttribute("aria-pressed", String(enabled));
+  debugModeToggle.textContent = enabled ? "on" : "off";
+  debugModeToggle.classList.toggle("active", enabled);
+  directionMarks.forEach((mark) => { mark.visible = enabled; });
+});
 // 車速・車の進行向き・カメラ向き・一人称視点の状態を保持します。
 let speed = 0;
 let falling = false;
@@ -795,6 +853,13 @@ function draw() {
   }
     const dt = Math.min(clock.getDelta(), 0.05);
   const playerRoadPosition = roadCoordinates(car.position.x, car.position.z);
+  updateGroundGrid(playerRoadPosition);
+  const passedCellKey = `${Math.floor(playerRoadPosition.lateral / groundCellSize)},${Math.floor(playerRoadPosition.alongZ / groundCellSize)}`;
+  if (!passedGroundCells.has(passedCellKey)) {
+    passedGroundCells.add(passedCellKey);
+    const currentTile = groundGridTiles.find((tile) => tile.userData.cellKey === passedCellKey);
+    if (currentTile) currentTile.material.color.setHex(0x39ff62);
+  }
   if (playerRoadPosition.alongZ <= finishZ && Math.abs(playerRoadPosition.lateral) < roadHalfWidth) {
     finishCourse();
     renderer.render(scene, camera);
