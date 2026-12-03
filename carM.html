@@ -71,11 +71,12 @@
 </head>
 <body>
 <!-- キー操作の簡単な案内です。 -->
-<div id="help">W アクセル　S 前進 / P / 後進切替　Q ブレーキ　A / D ハンドル　R リセット　L ライト　O ロー/ハイ切替</div>
+<div id="help">W アクセル　S ギア切替（P / R / N / D）　Q ブレーキ　A / D ハンドル　R リセット　L ライト　O ロー/ハイ切替</div>
 <div id="driveModeDisplay" aria-label="シフト位置" aria-live="polite">
-  <div class="driveModeRow" data-mode="forward">D<span class="driveModeDot"></span></div>
   <div class="driveModeRow" data-mode="parking">P<span class="driveModeDot"></span></div>
   <div class="driveModeRow" data-mode="reverse">R<span class="driveModeDot"></span></div>
+  <div class="driveModeRow" data-mode="neutral">N<span class="driveModeDot"></span></div>
+  <div class="driveModeRow" data-mode="forward">D<span class="driveModeDot"></span></div>
 </div>
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="goalOverlay" hidden><span>事故回避</span></div>
@@ -336,52 +337,6 @@ scene.add(car);
 car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
 car.position.y = 234;
 car.scale.setScalar(1.7);
-// 道路座標に沿った20×20の地面グリッドを車の周囲に配置します。
-const groundGridSize = 20;
-const groundCellSize = 500;
-const groundGridTiles = [];
-const passedGroundCells = new Set();
-let groundGridCenterLateral = null;
-let groundGridCenterAlong = null;
-function updateGroundGrid(roadPosition) {
-  const currentLateralCell = Math.floor(roadPosition.lateral / groundCellSize);
-  const currentAlongCell = Math.floor(roadPosition.alongZ / groundCellSize);
-  if (groundGridCenterLateral === currentLateralCell && groundGridCenterAlong === currentAlongCell) return;
-  groundGridCenterLateral = currentLateralCell;
-  groundGridCenterAlong = currentAlongCell;
-  for (const tile of groundGridTiles) {
-    const lateralCell = currentLateralCell + tile.gridX - groundGridSize / 2;
-    const alongCell = currentAlongCell + tile.gridZ - groundGridSize / 2;
-    const lateralStart = lateralCell * groundCellSize;
-    const lateralEnd = lateralStart + groundCellSize;
-    const alongStart = alongCell * groundCellSize;
-    const alongEnd = alongStart + groundCellSize;
-    const corners = [
-      roadSidePoint(alongStart, lateralStart, 120),
-      roadSidePoint(alongStart, lateralEnd, 120),
-      roadSidePoint(alongEnd, lateralEnd, 120),
-      roadSidePoint(alongEnd, lateralStart, 120)
-    ];
-    const positions = [];
-    for (const point of corners) positions.push(point.x, point.y, point.z);
-    tile.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    tile.geometry.computeBoundingSphere();
-    tile.userData.cellKey = `${lateralCell},${alongCell}`;
-    tile.material.color.setHex(passedGroundCells.has(tile.userData.cellKey) ? 0x39ff62 : 0xf0f6ff);
-  }
-}
-for (let gridZ = 0; gridZ < groundGridSize; gridZ++) {
-  for (let gridX = 0; gridX < groundGridSize; gridX++) {
-    const geometry = new THREE.BufferGeometry();
-    const material = new THREE.LineBasicMaterial({ color: 0xf0f6ff, transparent: true, opacity: 0.95 });
-    const tile = new THREE.LineLoop(geometry, material);
-    tile.userData.gridX = gridX;
-    tile.userData.gridZ = gridZ;
-    tile.userData.cellKey = '';
-    scene.add(tile);
-    groundGridTiles.push(tile);
-  }
-}
 // Nマークが車の前に来るよう、車体とマークを一緒に180度回転します。
 car.rotation.y = roadForwardYaw(22000);
 // 操作車は山道のスタート地点に配置します。
@@ -512,16 +467,18 @@ addDirectionMark('S', 0, -1450);
 // 押されているキーを記録し、押下・解放・ウィンドウ離脱を追跡します。
 const keys = Object.create(null);
 let driveMode = 'forward';
+const driveModeSequence = ['forward', 'parking', 'reverse', 'neutral'];
 const driveModeDisplay = document.getElementById('driveModeDisplay');
 function updateDriveModeDisplay() {
   driveModeDisplay.querySelectorAll('.driveModeRow').forEach((row) => {
     row.classList.toggle('active', row.dataset.mode === driveMode);
   });
 }
+updateDriveModeDisplay();
 window.addEventListener('keydown', (event) => {
   if (['KeyW', 'KeyS', 'KeyA', 'KeyD'].includes(event.code)) event.preventDefault();
   if (event.code === 'KeyS' && !event.repeat) {
-    driveMode = driveMode === 'forward' ? 'parking' : driveMode === 'parking' ? 'reverse' : 'forward';
+    driveMode = driveModeSequence[(driveModeSequence.indexOf(driveMode) + 1) % driveModeSequence.length];
     if (driveMode === 'parking') speed = 0;
     updateDriveModeDisplay();
   }
@@ -853,13 +810,6 @@ function draw() {
   }
     const dt = Math.min(clock.getDelta(), 0.05);
   const playerRoadPosition = roadCoordinates(car.position.x, car.position.z);
-  updateGroundGrid(playerRoadPosition);
-  const passedCellKey = `${Math.floor(playerRoadPosition.lateral / groundCellSize)},${Math.floor(playerRoadPosition.alongZ / groundCellSize)}`;
-  if (!passedGroundCells.has(passedCellKey)) {
-    passedGroundCells.add(passedCellKey);
-    const currentTile = groundGridTiles.find((tile) => tile.userData.cellKey === passedCellKey);
-    if (currentTile) currentTile.material.color.setHex(0x39ff62);
-  }
   if (playerRoadPosition.alongZ <= finishZ && Math.abs(playerRoadPosition.lateral) < roadHalfWidth) {
     finishCourse();
     renderer.render(scene, camera);
