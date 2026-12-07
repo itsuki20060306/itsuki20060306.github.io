@@ -148,6 +148,33 @@ sun.position.set(-3000, 6000, 4000);
 sun.castShadow = true;
 scene.add(sun);
 
+// デバッグ時だけ表示する50×50のタイル床です。
+const debugTileCanvas = document.createElement('canvas');
+debugTileCanvas.width = 100;
+debugTileCanvas.height = 100;
+const debugTileContext = debugTileCanvas.getContext('2d');
+debugTileContext.fillStyle = '#c5c9cc';
+debugTileContext.fillRect(0, 0, 100, 100);
+debugTileContext.fillStyle = '#b8bdc1';
+debugTileContext.fillRect(0, 0, 50, 50);
+debugTileContext.fillRect(50, 50, 50, 50);
+debugTileContext.strokeStyle = '#747b80';
+debugTileContext.lineWidth = 2;
+debugTileContext.strokeRect(1, 1, 98, 98);
+const debugTileTexture = new THREE.CanvasTexture(debugTileCanvas);
+debugTileTexture.wrapS = THREE.RepeatWrapping;
+debugTileTexture.wrapT = THREE.RepeatWrapping;
+debugTileTexture.repeat.set(4000, 4000);
+const debugTiles = new THREE.Mesh(
+  new THREE.PlaneGeometry(400000, 400000),
+  new THREE.MeshBasicMaterial({ map: debugTileTexture, side: THREE.DoubleSide })
+);
+debugTiles.rotation.x = -Math.PI / 2;
+debugTiles.position.y = -294;
+debugTiles.visible = false;
+scene.add(debugTiles);
+let savedSceneVisibility = null;
+
 // 道路の中心線を左右に振り、山あいを抜けるカーブを作ります。
 const roadHalfWidth = 2500;
 const roadHalfLength = 100000;
@@ -523,6 +550,22 @@ debugModeToggle.addEventListener("click", () => {
   debugModeToggle.textContent = enabled ? "on" : "off";
   debugModeToggle.classList.toggle("active", enabled);
   directionMarks.forEach((mark) => { mark.visible = enabled; });
+  if (enabled) {
+    savedSceneVisibility = new Map(scene.children.map((object) => [object, object.visible]));
+    scene.children.forEach((object) => { object.visible = object === debugTiles; });
+    debugTiles.visible = true;
+    scene.background.setHex(0x202428);
+    scene.fog = null;
+  } else {
+    if (savedSceneVisibility) {
+      savedSceneVisibility.forEach((visible, object) => { object.visible = visible; });
+      savedSceneVisibility = null;
+    }
+    debugTiles.visible = false;
+    const skyColor = nightMode ? 0x081426 : 0xb9d9ef;
+    scene.background.setHex(skyColor);
+    scene.fog = new THREE.Fog(skyColor, 12000, 150000);
+  }
 });
 // 車速・車の進行向き・カメラ向き・一人称視点の状態を保持します。
 let speed = 0;
