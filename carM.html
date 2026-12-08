@@ -1087,20 +1087,42 @@ function draw() {
       lamp.material.color.setHex(on ? 0xffb21c : 0x5a3200);
     }
   }
+  // 前輪駆動として、前輪が路肩を越えた側の駆動力と操舵を弱めます。
+  car.updateMatrixWorld(true);
+  let frontWheelOffRoad = false;
+  let frontWheelOffSide = 0;
+  const frontWheelPosition = new THREE.Vector3();
+  for (const wheel of wheels) {
+    if (wheel.position.z <= 0) continue;
+    wheel.getWorldPosition(frontWheelPosition);
+    const wheelRoadPosition = roadCoordinates(frontWheelPosition.x, frontWheelPosition.z);
+    const outsideSide = Math.abs(wheelRoadPosition.lateral) > roadHalfWidth;
+    const outsideEnd = Math.abs(wheelRoadPosition.alongZ) > roadHalfLength;
+    if (outsideSide || outsideEnd) {
+      frontWheelOffRoad = true;
+      if (outsideSide) frontWheelOffSide = Math.sign(wheelRoadPosition.lateral);
+    }
+  }
   // Wキーでアクセルを踏み、Sキーで切り替えたギアに応じて加速します。
   currentSpeedValue.textContent = `${Math.abs(speed * 0.0036).toFixed(1)} km/h`;
   cockpitSpeed.textContent = `${Math.abs(speed * 0.0036).toFixed(0)}`;
   const speedMultiplier = Number(speedControl.value);
+  const frontDriveGrip = frontWheelOffRoad ? 0.28 : 1;
   const maxSpeed = 11111.11 * speedMultiplier;
-  if (keys.KeyW && !keys.KeyQ && driveMode === 'forward') speed = Math.min(speed + 1800 * speedMultiplier * dt, maxSpeed);
-  else if (keys.KeyW && !keys.KeyQ && driveMode === 'reverse') speed = Math.max(speed - 1800 * speedMultiplier * dt, -1000 * speedMultiplier);
+  if (keys.KeyW && !keys.KeyQ && driveMode === 'forward') speed = Math.min(speed + 1800 * speedMultiplier * frontDriveGrip * dt, maxSpeed);
+  else if (keys.KeyW && !keys.KeyQ && driveMode === 'reverse') speed = Math.max(speed - 1800 * speedMultiplier * frontDriveGrip * dt, -1000 * speedMultiplier);
   else if (keys.KeyQ) speed = Math.abs(speed) < 1100 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 1100 * speedMultiplier * dt;
   else speed *= Math.pow(0.985, dt * 60);
   const steering = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
   steeringWheel.style.transform = `translateX(-50%) rotate(${steering * 18}deg)`;
   cockpitOverlay.style.setProperty('--cockpit-shift', `${-Math.sin(firstPersonView ? firstPersonLookYaw : 0) * Math.min(240, window.innerWidth * 0.12)}px`);
   if (steering !== 0) {
-    const turnAmount = steering * 0.9 * dt * (Math.abs(speed) > 5 ? Math.sign(speed) : 1);
+    let turnAmount = steering * 0.9 * dt * (Math.abs(speed) > 5 ? Math.sign(speed) : 1);
+    if (frontWheelOffSide !== 0) {
+      const roadPosition = roadCoordinates(car.position.x, car.position.z);
+      const lateralSteerDirection = Math.sign(steering * (Math.cos(car.rotation.y) * roadPosition.sideX - Math.sin(car.rotation.y) * roadPosition.sideZ));
+      if (lateralSteerDirection === frontWheelOffSide) turnAmount *= 0.25;
+    }
     movementYaw += turnAmount;
     car.rotation.y += turnAmount;
   }
