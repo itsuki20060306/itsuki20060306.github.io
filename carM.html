@@ -257,13 +257,27 @@ function drawTrailResultMap() {
     context.beginPath();
     context.moveTo(points[0].x, points[0].y);
     for (let i = 1; i < points.length; i++) context.lineTo(points[i].x, points[i].y);
+    context.strokeStyle = '#747c82';
+    context.lineWidth = 34;
+    context.stroke();
+    context.strokeStyle = '#aeb5ba';
+    context.lineWidth = 26;
+    context.stroke();
+    context.setLineDash([9, 9]);
+    context.strokeStyle = '#e8ecee';
+    context.lineWidth = 2;
+    context.stroke();
+    context.setLineDash([]);
+    context.beginPath();
+    context.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) context.lineTo(points[i].x, points[i].y);
     context.strokeStyle = color;
     context.globalAlpha = 0.78;
-    context.lineWidth = 7;
+    context.lineWidth = 6;
     context.stroke();
     context.globalAlpha = 1;
   }
-  const cellSize = Math.max(5, Math.min(13, Math.min(mapWidth, mapHeight) / 45));
+  const cellSize = Math.max(5, Math.min(9, Math.min(mapWidth, mapHeight) / 60));
   for (const point of points) {
     context.fillStyle = '#ffffff';
     context.fillRect(point.x - cellSize / 2 - 1, point.y - cellSize / 2 - 1, cellSize + 2, cellSize + 2);
