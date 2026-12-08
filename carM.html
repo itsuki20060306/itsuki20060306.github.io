@@ -41,12 +41,14 @@
   #goalOverlay[hidden] { display: none; }
   #trailResultOverlay { position: fixed; inset: 0; z-index: 12; display: grid; place-items: center; pointer-events: none; }
   #trailResultOverlay[hidden] { display: none; }
-  #trailResultCard { display: flex; flex-direction: column; gap: 8px; width: min(76vw, 980px); height: min(68vh, 640px); padding: 12px; box-sizing: border-box; overflow: hidden; border: 2px solid #91a4b3; border-radius: 14px; background: #17212de8; box-shadow: 0 12px 40px #0008; }
+  #trailResultCard { display: flex; flex-direction: column; gap: 8px; width: min(76vw, 980px); height: min(78vh, 760px); padding: 12px; box-sizing: border-box; overflow: hidden; border: 2px solid #91a4b3; border-radius: 14px; background: #17212de8; box-shadow: 0 12px 40px #0008; }
   #trailResultStats { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 28px; color: #fff; font: 700 16px sans-serif; }
   #trailResultStats strong { color: #ffdb55; font-size: 20px; }
   #trailLegend { display: flex; align-items: center; gap: 7px; color: #e6edf1; font-size: 13px; }
   #trailLegendSwatch { width: 14px; height: 14px; border: 1px solid #fff; border-radius: 3px; background: #ffce32; }
-  #trailResultCanvas { display: block; flex: 1; min-height: 0; width: 100%; height: auto; border-radius: 8px; background: #edf1f3; }
+  #trailResultCanvas { display: block; flex: 3; min-height: 110px; width: 100%; height: auto; border-radius: 8px; background: #edf1f3; }
+  #speedChartTitle { color: #fff; font: 700 15px sans-serif; }
+  #speedChartCanvas { display: block; flex: 2; min-height: 100px; width: 100%; height: auto; border-radius: 8px; background: #f7f8fa; }
   #goalOverlay span { color: #ffd54a; font: 900 clamp(56px, 11vw, 150px)/1 sans-serif; letter-spacing: .12em; -webkit-text-stroke: 2px #fff2bd; text-shadow: 0 5px 0 #a96500, 0 8px 18px #000b, 0 0 28px #ffc400; animation: goalFall 1.8s cubic-bezier(.2,.8,.25,1) forwards; }
   @keyframes goalFall { from { transform: translateY(-65vh) scale(.85); opacity: 0; } 65% { opacity: 1; } to { transform: translateY(0) scale(1); opacity: 1; } }
   #accidentOverlay span { font: 900 clamp(56px, 11vw, 150px)/1 sans-serif; letter-spacing: .08em; background: linear-gradient(90deg, #ff3030, #ffb52e, #fff333, #39d353, #35b8ff, #a45cff, #ff4fd8, #ff3030); background-size: 300% 100%; color: transparent; background-clip: text; -webkit-background-clip: text; -webkit-text-stroke: 2px #fff; filter: drop-shadow(0 5px 12px #000); animation: rainbowShift 2.5s linear infinite; }
@@ -88,7 +90,7 @@
 </div>
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="goalOverlay" hidden><span>事故回避</span></div>
-<div id="trailResultOverlay" hidden aria-hidden="true"><div id="trailResultCard"><div id="trailResultStats"><span>中央線を越えた回数: <strong id="centerLineCrossingCount">0</strong>回</span><span id="trailLegend"><i id="trailLegendSwatch"></i>中央線の反対側</span></div><canvas id="trailResultCanvas"></canvas></div></div>
+<div id="trailResultOverlay" hidden aria-hidden="true"><div id="trailResultCard"><div id="trailResultStats"><span>中央線を越えた回数: <strong id="centerLineCrossingCount">0</strong>回</span><span id="trailLegend"><i id="trailLegendSwatch"></i>中央線の反対側</span></div><canvas id="trailResultCanvas"></canvas><div id="speedChartTitle">速度の変化（km/h）</div><canvas id="speedChartCanvas"></canvas></div></div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
   <div class="dashboard"><div class="dashTrim"></div></div>
@@ -339,6 +341,79 @@ function drawTrailResultMap() {
     context.fillText(label, point.x, point.y + 0.5);
   }
 }
+function drawSpeedChart() {
+  const canvas = document.getElementById('speedChartCanvas');
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const pixelRatio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(rect.width * pixelRatio);
+  canvas.height = Math.round(rect.height * pixelRatio);
+  const context = canvas.getContext('2d');
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  const width = rect.width;
+  const height = rect.height;
+  context.fillStyle = '#f7f8fa';
+  context.fillRect(0, 0, width, height);
+  const left = 48, right = 16, top = 12, bottom = 28;
+  const chartWidth = Math.max(1, width - left - right);
+  const chartHeight = Math.max(1, height - top - bottom);
+  const lastSample = speedHistory[speedHistory.length - 1] || { time: 0, speed: 0 };
+  const maxTime = Math.max(1, lastSample.time);
+  const maxSpeed = Math.max(20, Math.ceil(Math.max(...speedHistory.map((sample) => sample.speed), 0) / 20) * 20);
+  context.font = '11px sans-serif';
+  context.textAlign = 'right';
+  context.textBaseline = 'middle';
+  for (let tick = 0; tick <= 4; tick++) {
+    const y = top + chartHeight * (1 - tick / 4);
+    const value = maxSpeed * tick / 4;
+    context.beginPath();
+    context.moveTo(left, y);
+    context.lineTo(width - right, y);
+    context.strokeStyle = '#d7dde2';
+    context.lineWidth = 1;
+    context.stroke();
+    context.fillStyle = '#53616b';
+    context.fillText(value.toFixed(0), left - 7, y);
+  }
+  context.textAlign = 'center';
+  context.textBaseline = 'top';
+  for (let tick = 0; tick <= 2; tick++) {
+    const x = left + chartWidth * tick / 2;
+    const value = maxTime * tick / 2;
+    context.beginPath();
+    context.moveTo(x, top);
+    context.lineTo(x, top + chartHeight);
+    context.strokeStyle = '#e2e6e9';
+    context.stroke();
+    context.fillStyle = '#53616b';
+    context.fillText(`${value.toFixed(1)}秒`, x, top + chartHeight + 5);
+  }
+  if (!speedHistory.length) return;
+  const pointFor = (sample) => ({
+    x: left + (sample.time / maxTime) * chartWidth,
+    y: top + chartHeight * (1 - sample.speed / maxSpeed)
+  });
+  const points = speedHistory.map(pointFor);
+  context.beginPath();
+  context.moveTo(points[0].x, top + chartHeight);
+  context.lineTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
+  context.lineTo(points[points.length - 1].x, top + chartHeight);
+  context.closePath();
+  const fill = context.createLinearGradient(0, top, 0, top + chartHeight);
+  fill.addColorStop(0, '#2f9de766');
+  fill.addColorStop(1, '#2f9de708');
+  context.fillStyle = fill;
+  context.fill();
+  context.beginPath();
+  context.moveTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
+  context.strokeStyle = '#147fc0';
+  context.lineWidth = 3;
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+  context.stroke();
+}
 function showTileTrailResult(success) {
   trailResultSuccess = success;
   trailTileMaterial.color.setHex(success ? 0x20d768 : 0xff3434);
@@ -347,7 +422,10 @@ function showTileTrailResult(success) {
   document.getElementById('debugModeToggle').disabled = true;
   const overlay = document.getElementById('trailResultOverlay');
   overlay.hidden = false;
-  requestAnimationFrame(drawTrailResultMap);
+  requestAnimationFrame(() => {
+    drawTrailResultMap();
+    drawSpeedChart();
+  });
 }
 function restoreTileTrailResultView() {
   document.getElementById('trailResultOverlay').hidden = true;
@@ -754,6 +832,18 @@ debugModeToggle.addEventListener("click", () => {
 });
 // 車速・車の進行向き・カメラ向き・一人称視点の状態を保持します。
 let speed = 0;
+let simulationElapsed = 0;
+let lastSpeedSampleTime = -Infinity;
+const speedHistory = [];
+function recordSpeedSample(force = false) {
+  if (!force && simulationElapsed - lastSpeedSampleTime < 0.1) return;
+  const sample = { time: simulationElapsed, speed: Math.abs(speed * 0.0036) };
+  const previous = speedHistory[speedHistory.length - 1];
+  if (previous && Math.abs(previous.time - sample.time) < 0.000001) speedHistory[speedHistory.length - 1] = sample;
+  else speedHistory.push(sample);
+  lastSpeedSampleTime = simulationElapsed;
+}
+recordSpeedSample(true);
 let falling = false;
 let fallSpeed = 0;
 let fallDirection = 0;
@@ -803,6 +893,10 @@ function resetCarPosition() {
   car.rotation.set(0, roadForwardYaw(22000), 0);
   recordCurrentTrailPosition();
   speed = 0;
+  simulationElapsed = 0;
+  lastSpeedSampleTime = -Infinity;
+  speedHistory.length = 0;
+  recordSpeedSample(true);
   driveMode = 'forward';
   updateDriveModeDisplay();
   falling = false;
@@ -1023,6 +1117,7 @@ document.getElementById('trafficSize').addEventListener('input', (event) => { do
 document.getElementById('trafficSpeed').addEventListener('input', (event) => { document.getElementById('trafficSpeedValue').textContent = `${event.target.value} km/h`; });
 function finishCourse() {
   recordCurrentTrailPosition();
+  recordSpeedSample(true);
   showTileTrailResult(true);
   goalReached = true;
   speed = 0;
@@ -1031,6 +1126,7 @@ function finishCourse() {
 }
 function confirmAccident() {
   recordCurrentTrailPosition();
+  recordSpeedSample(true);
   showTileTrailResult(false);
   accidentConfirmed = true;
   speed = 0;
@@ -1045,6 +1141,7 @@ function draw() {
     return;
   }
     const dt = Math.min(clock.getDelta(), 0.05);
+  simulationElapsed += dt;
   const playerRoadPosition = roadCoordinates(car.position.x, car.position.z);
   if (playerRoadPosition.alongZ <= finishZ && Math.abs(playerRoadPosition.lateral) < roadHalfWidth) {
     finishCourse();
@@ -1113,6 +1210,7 @@ function draw() {
   else if (keys.KeyW && !keys.KeyQ && driveMode === 'reverse') speed = Math.max(speed - 1800 * speedMultiplier * frontDriveGrip * dt, -1000 * speedMultiplier);
   else if (keys.KeyQ) speed = Math.abs(speed) < 1100 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 1100 * speedMultiplier * dt;
   else speed *= Math.pow(0.985, dt * 60);
+  recordSpeedSample();
   const steering = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
   steeringWheel.style.transform = `translateX(-50%) rotate(${steering * 18}deg)`;
   cockpitOverlay.style.setProperty('--cockpit-shift', `${-Math.sin(firstPersonView ? firstPersonLookYaw : 0) * Math.min(240, window.innerWidth * 0.12)}px`);
@@ -1264,7 +1362,10 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  if (!document.getElementById('trailResultOverlay').hidden) drawTrailResultMap();
+  if (!document.getElementById('trailResultOverlay').hidden) {
+    drawTrailResultMap();
+    drawSpeedChart();
+  }
 });
 </script>
 </body>
