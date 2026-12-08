@@ -41,8 +41,12 @@
   #goalOverlay[hidden] { display: none; }
   #trailResultOverlay { position: fixed; inset: 0; z-index: 12; display: grid; place-items: center; pointer-events: none; }
   #trailResultOverlay[hidden] { display: none; }
-  #trailResultCard { width: min(76vw, 980px); height: min(68vh, 640px); padding: 12px; box-sizing: border-box; overflow: hidden; border: 2px solid #91a4b3; border-radius: 14px; background: #17212de8; box-shadow: 0 12px 40px #0008; }
-  #trailResultCanvas { display: block; width: 100%; height: 100%; border-radius: 8px; background: #edf1f3; }
+  #trailResultCard { display: flex; flex-direction: column; gap: 8px; width: min(76vw, 980px); height: min(68vh, 640px); padding: 12px; box-sizing: border-box; overflow: hidden; border: 2px solid #91a4b3; border-radius: 14px; background: #17212de8; box-shadow: 0 12px 40px #0008; }
+  #trailResultStats { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 28px; color: #fff; font: 700 16px sans-serif; }
+  #trailResultStats strong { color: #ffdb55; font-size: 20px; }
+  #trailLegend { display: flex; align-items: center; gap: 7px; color: #e6edf1; font-size: 13px; }
+  #trailLegendSwatch { width: 14px; height: 14px; border: 1px solid #fff; border-radius: 3px; background: #ffce32; }
+  #trailResultCanvas { display: block; flex: 1; min-height: 0; width: 100%; height: auto; border-radius: 8px; background: #edf1f3; }
   #goalOverlay span { color: #ffd54a; font: 900 clamp(56px, 11vw, 150px)/1 sans-serif; letter-spacing: .12em; -webkit-text-stroke: 2px #fff2bd; text-shadow: 0 5px 0 #a96500, 0 8px 18px #000b, 0 0 28px #ffc400; animation: goalFall 1.8s cubic-bezier(.2,.8,.25,1) forwards; }
   @keyframes goalFall { from { transform: translateY(-65vh) scale(.85); opacity: 0; } 65% { opacity: 1; } to { transform: translateY(0) scale(1); opacity: 1; } }
   #accidentOverlay span { font: 900 clamp(56px, 11vw, 150px)/1 sans-serif; letter-spacing: .08em; background: linear-gradient(90deg, #ff3030, #ffb52e, #fff333, #39d353, #35b8ff, #a45cff, #ff4fd8, #ff3030); background-size: 300% 100%; color: transparent; background-clip: text; -webkit-background-clip: text; -webkit-text-stroke: 2px #fff; filter: drop-shadow(0 5px 12px #000); animation: rainbowShift 2.5s linear infinite; }
@@ -84,7 +88,7 @@
 </div>
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="goalOverlay" hidden><span>事故回避</span></div>
-<div id="trailResultOverlay" hidden aria-hidden="true"><div id="trailResultCard"><canvas id="trailResultCanvas"></canvas></div></div>
+<div id="trailResultOverlay" hidden aria-hidden="true"><div id="trailResultCard"><div id="trailResultStats"><span>中央線を越えた回数: <strong id="centerLineCrossingCount">0</strong>回</span><span id="trailLegend"><i id="trailLegendSwatch"></i>中央線の反対側</span></div><canvas id="trailResultCanvas"></canvas></div></div>
 <div id="cockpitOverlay" aria-hidden="true">
   <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
   <div class="dashboard"><div class="dashTrim"></div></div>
@@ -184,30 +188,64 @@ debugTrailGroup.visible = false;
 scene.add(debugTrailGroup);
 const trailTileGeometry = new THREE.PlaneGeometry(46, 46);
 const trailTileMaterial = new THREE.MeshBasicMaterial({ color: 0xff3535, side: THREE.DoubleSide });
+const centerCrossingMaterial = new THREE.MeshBasicMaterial({ color: 0xffce32, side: THREE.DoubleSide });
 const trailTiles = new Map();
+const centerCrossingTileKeys = new Set();
 const trailTileSize = 50;
 let lastTrailPosition = null;
 let trailResultSuccess = false;
+let centerLineCrossingCount = 0;
+let lastRoadSide = 0;
+let initialRoadSide = 0;
 function recordTrailSegment(fromX, fromZ, toX, toZ) {
   const distance = Math.max(Math.abs(toX - fromX), Math.abs(toZ - fromZ));
   const steps = Math.max(1, Math.ceil(distance / (trailTileSize / 2)));
   for (let step = 0; step <= steps; step++) {
     const t = step / steps;
-    const tileX = Math.floor((fromX + (toX - fromX) * t) / trailTileSize);
-    const tileZ = Math.floor((fromZ + (toZ - fromZ) * t) / trailTileSize);
+    const x = fromX + (toX - fromX) * t;
+    const z = fromZ + (toZ - fromZ) * t;
+    const tileX = Math.floor(x / trailTileSize);
+    const tileZ = Math.floor(z / trailTileSize);
     const key = `${tileX},${tileZ}`;
-    if (trailTiles.has(key)) continue;
-    const tile = new THREE.Mesh(trailTileGeometry, trailTileMaterial);
-    tile.rotation.x = -Math.PI / 2;
-    tile.position.set((tileX + 0.5) * trailTileSize, -293.5, (tileZ + 0.5) * trailTileSize);
-    debugTrailGroup.add(tile);
-    trailTiles.set(key, tile);
+    if (!trailTiles.has(key)) {
+      const tile = new THREE.Mesh(trailTileGeometry, trailTileMaterial);
+      tile.rotation.x = -Math.PI / 2;
+      tile.position.set((tileX + 0.5) * trailTileSize, -293.5, (tileZ + 0.5) * trailTileSize);
+      debugTrailGroup.add(tile);
+      trailTiles.set(key, tile);
+    }
+    const sideDistance = roadCoordinates(x, z).lateral;
+    if (Math.abs(sideDistance) > 5) {
+      const roadSide = Math.sign(sideDistance);
+      if (initialRoadSide === 0) initialRoadSide = roadSide;
+      if (lastRoadSide !== 0 && roadSide !== lastRoadSide) {
+        centerLineCrossingCount++;
+      }
+      lastRoadSide = roadSide;
+      if (roadSide !== initialRoadSide) {
+        centerCrossingTileKeys.add(key);
+        trailTiles.get(key).material = centerCrossingMaterial;
+      }
+    }
   }
   lastTrailPosition = { x: toX, z: toZ };
+}
+function recordCurrentTrailPosition() {
+  car.updateMatrixWorld(true);
+  const rightFrontWheel = car.localToWorld(new THREE.Vector3(-520, -130, 650));
+  if (lastTrailPosition) {
+    recordTrailSegment(lastTrailPosition.x, lastTrailPosition.z, rightFrontWheel.x, rightFrontWheel.z);
+  } else {
+    recordTrailSegment(rightFrontWheel.x, rightFrontWheel.z, rightFrontWheel.x, rightFrontWheel.z);
+  }
 }
 function clearTrailTiles() {
   for (const tile of trailTiles.values()) debugTrailGroup.remove(tile);
   trailTiles.clear();
+  centerCrossingTileKeys.clear();
+  centerLineCrossingCount = 0;
+  lastRoadSide = 0;
+  initialRoadSide = 0;
   lastTrailPosition = null;
 }
 function drawTrailResultMap() {
@@ -231,10 +269,10 @@ function drawTrailResultMap() {
   for (let y = 0; y <= height; y += 28) {
     context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke();
   }
-  const cells = Array.from(trailTiles.values());
+  const cells = Array.from(trailTiles.entries());
   if (!cells.length) return;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const tile of cells) {
+  for (const [, tile] of cells) {
     minX = Math.min(minX, tile.position.x);
     maxX = Math.max(maxX, tile.position.x);
     minZ = Math.min(minZ, tile.position.z);
@@ -245,12 +283,14 @@ function drawTrailResultMap() {
   const spanZ = Math.max(1, maxZ - minZ);
   const mapWidth = Math.max(1, width - padding * 2);
   const mapHeight = Math.max(1, height - padding * 2);
-  const pointFor = (tile) => ({
+  const pointFor = ([key, tile]) => ({
+    key,
     x: padding + ((tile.position.x - minX) / spanX) * mapWidth,
     y: padding + ((maxZ - tile.position.z) / spanZ) * mapHeight
   });
   const color = trailResultSuccess ? '#18a957' : '#e43232';
   const points = cells.map(pointFor);
+  document.getElementById('centerLineCrossingCount').textContent = centerLineCrossingCount;
   context.lineCap = 'round';
   context.lineJoin = 'round';
   if (points.length > 1) {
@@ -281,7 +321,7 @@ function drawTrailResultMap() {
   for (const point of points) {
     context.fillStyle = '#ffffff';
     context.fillRect(point.x - cellSize / 2 - 1, point.y - cellSize / 2 - 1, cellSize + 2, cellSize + 2);
-    context.fillStyle = color;
+    context.fillStyle = centerCrossingTileKeys.has(point.key) ? '#ffce32' : color;
     context.fillRect(point.x - cellSize / 2, point.y - cellSize / 2, cellSize, cellSize);
   }
   for (const [point, fill, label] of [[points[0], '#1688d4', 'S'], [points[points.length - 1], color, 'E']]) {
@@ -505,10 +545,10 @@ const car = new THREE.Group();
 scene.add(car);
 car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
 car.position.y = 234;
-recordTrailSegment(car.position.x, car.position.z, car.position.x, car.position.z);
 car.scale.setScalar(1.7);
 // Nマークが車の前に来るよう、車体とマークを一緒に180度回転します。
 car.rotation.y = roadForwardYaw(22000);
+recordCurrentTrailPosition();
 // 操作車は山道のスタート地点に配置します。
 // 車体、屋根、タイヤを作成し、親グループにまとめます。
 const body = new THREE.Mesh(new THREE.BoxGeometry(900, 400, 2000), new THREE.MeshStandardMaterial({ color: 0xe74732, roughness: 0.55 }));
@@ -760,8 +800,8 @@ function resetCarPosition() {
   goalReached = false;
   car.position.copy(roadSidePoint(22000, -roadHalfWidth * 0.5));
   car.position.y = 234;
-  recordTrailSegment(car.position.x, car.position.z, car.position.x, car.position.z);
   car.rotation.set(0, roadForwardYaw(22000), 0);
+  recordCurrentTrailPosition();
   speed = 0;
   driveMode = 'forward';
   updateDriveModeDisplay();
@@ -982,7 +1022,7 @@ document.getElementById('spawnTrafficButton').addEventListener('click', makeTraf
 document.getElementById('trafficSize').addEventListener('input', (event) => { document.getElementById('trafficSizeValue').textContent = `${Number(event.target.value).toFixed(1)}倍`; });
 document.getElementById('trafficSpeed').addEventListener('input', (event) => { document.getElementById('trafficSpeedValue').textContent = `${event.target.value} km/h`; });
 function finishCourse() {
-  if (lastTrailPosition) recordTrailSegment(lastTrailPosition.x, lastTrailPosition.z, car.position.x, car.position.z);
+  recordCurrentTrailPosition();
   showTileTrailResult(true);
   goalReached = true;
   speed = 0;
@@ -990,7 +1030,7 @@ function finishCourse() {
   document.getElementById('goalOverlay').hidden = false;
 }
 function confirmAccident() {
-  if (lastTrailPosition) recordTrailSegment(lastTrailPosition.x, lastTrailPosition.z, car.position.x, car.position.z);
+  recordCurrentTrailPosition();
   showTileTrailResult(false);
   accidentConfirmed = true;
   speed = 0;
@@ -1157,7 +1197,7 @@ function draw() {
   }
   if (roadContactLift > 0) car.position.y += roadContactLift;
 
-  if (lastTrailPosition) recordTrailSegment(lastTrailPosition.x, lastTrailPosition.z, car.position.x, car.position.z);
+  recordCurrentTrailPosition();
   if (accidentConfirmed || goalReached) {
     renderer.render(scene, camera);
     return;
