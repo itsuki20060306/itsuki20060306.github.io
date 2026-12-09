@@ -159,7 +159,7 @@ sun.position.set(-3000, 6000, 4000);
 sun.castShadow = true;
 scene.add(sun);
 
-// デバッグ時だけ表示する50×50のタイル床です。
+// デバッグ時だけ表示する10×10のタイル床です。
 const debugTileCanvas = document.createElement('canvas');
 debugTileCanvas.width = 100;
 debugTileCanvas.height = 100;
@@ -175,7 +175,7 @@ debugTileContext.strokeRect(1, 1, 98, 98);
 const debugTileTexture = new THREE.CanvasTexture(debugTileCanvas);
 debugTileTexture.wrapS = THREE.RepeatWrapping;
 debugTileTexture.wrapT = THREE.RepeatWrapping;
-debugTileTexture.repeat.set(4000, 4000);
+debugTileTexture.repeat.set(20000, 20000);
 const debugTiles = new THREE.Mesh(
   new THREE.PlaneGeometry(400000, 400000),
   new THREE.MeshBasicMaterial({ map: debugTileTexture, side: THREE.DoubleSide })
@@ -188,12 +188,12 @@ let savedSceneVisibility = null;
 const debugTrailGroup = new THREE.Group();
 debugTrailGroup.visible = false;
 scene.add(debugTrailGroup);
-const trailTileGeometry = new THREE.PlaneGeometry(46, 46);
+const trailTileGeometry = new THREE.PlaneGeometry(9, 9);
 const trailTileMaterial = new THREE.MeshBasicMaterial({ color: 0xff3535, side: THREE.DoubleSide });
 const centerCrossingMaterial = new THREE.MeshBasicMaterial({ color: 0xffce32, side: THREE.DoubleSide });
 const trailTiles = new Map();
 const centerCrossingTileKeys = new Set();
-const trailTileSize = 50;
+const trailTileSize = 10;
 let lastTrailPosition = null;
 let trailResultSuccess = false;
 let centerLineCrossingCount = 0;
