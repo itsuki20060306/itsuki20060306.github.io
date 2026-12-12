@@ -646,19 +646,19 @@ const interiorMaterial = new THREE.MeshStandardMaterial({ color: 0x252b30, rough
 const dashboard = new THREE.Mesh(new THREE.BoxGeometry(760, 65, 170), interiorMaterial);
 dashboard.position.set(0, 135, 350); car.add(dashboard);
 const seatMaterial = new THREE.MeshStandardMaterial({ color: 0x24272a, roughness: 0.9 });
-for (const x of [-220, 250]) {
+for (const x of [-220, -250]) {
   const cushion = new THREE.Mesh(new THREE.BoxGeometry(250, 75, 330), seatMaterial);
   cushion.position.set(x, 55, -430); car.add(cushion);
   const back = new THREE.Mesh(new THREE.BoxGeometry(230, 300, 90), seatMaterial);
   back.position.set(x, 265, -650); back.rotation.x = -0.08; car.add(back);
 }
 const steeringWheel3D = new THREE.Mesh(new THREE.TorusGeometry(72, 11, 12, 40), new THREE.MeshStandardMaterial({ color: 0x111519, roughness: 0.55 }));
-steeringWheel3D.position.set(250, 410, 260); car.add(steeringWheel3D);
+steeringWheel3D.position.set(-250, 410, 260); car.add(steeringWheel3D);
 const steeringHub3D = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 36, 16), new THREE.MeshStandardMaterial({ color: 0x525b62, metalness: 0.35, roughness: 0.5 }));
-steeringHub3D.rotation.x = Math.PI / 2; steeringHub3D.position.set(250, 410, 260); car.add(steeringHub3D);
+steeringHub3D.rotation.x = Math.PI / 2; steeringHub3D.position.set(-250, 410, 260); car.add(steeringHub3D);
 for (const angle of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
   const spoke = new THREE.Mesh(new THREE.BoxGeometry(8, 72, 10), interiorMaterial);
-  spoke.position.set(250 + Math.sin(angle) * 34, 410 + Math.cos(angle) * 34, 260);
+  spoke.position.set(-250 + Math.sin(angle) * 34, 410 + Math.cos(angle) * 34, 260);
   spoke.rotation.z = -angle; car.add(spoke);
 }
 const consoleBlock = new THREE.Mesh(new THREE.BoxGeometry(145, 75, 430), interiorMaterial);
@@ -681,7 +681,7 @@ gearLabelContext.translate(gearLabelCanvas.width / 2, gearLabelCanvas.height / 2
 gearLabelContext.rotate(Math.PI);
 gearLabelContext.translate(-gearLabelCanvas.width / 2, -gearLabelCanvas.height / 2);
 gearLabelContext.fillStyle = '#f2f4f5'; gearLabelContext.font = 'bold 34px sans-serif'; gearLabelContext.textAlign = 'center'; gearLabelContext.textBaseline = 'middle';
-['D', 'N', 'R', 'P'].forEach((label, index) => gearLabelContext.fillText(label, 36, 36 + index * 72));
+['P', 'R', 'N', 'D'].forEach((label, index) => gearLabelContext.fillText(label, 36, 36 + index * 72));
 gearLabelContext.restore();
 const gearLabel = new THREE.Mesh(new THREE.PlaneGeometry(56, 200), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gearLabelCanvas), side: THREE.DoubleSide }));
 gearLabel.rotation.x = -Math.PI / 2; gearLabel.position.set(75, 138, 145); car.add(gearLabel);
@@ -738,7 +738,7 @@ function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targe
   const mirrorCamera = new THREE.PerspectiveCamera(76, targetWidth / targetHeight, 10, 120000);
   mirrorViews.push({ camera: mirrorCamera, target, position: new THREE.Vector3(x, y, z - 20), yaw });
 }
-addRearViewMirror(250, 700, 280, 360, 100, 0, 384, 128);
+addRearViewMirror(-150, 700, 280, 300, 100, 0, 384, 128);
 addRearViewMirror(-300, 540, 340, 170, 100, 0.52, 256, 128, true);
 addRearViewMirror(300, 540, 340, 170, 100, -0.52, 256, 128, true);
 
@@ -1332,7 +1332,7 @@ function draw() {
 
   // カメラの向きは車のハンドル操作から独立。ボタンで90度ずつ切り替えます。
   if (firstPersonView) {
-    const cameraPosition = car.localToWorld(new THREE.Vector3(350, 470, -200));
+    const cameraPosition = car.localToWorld(new THREE.Vector3(-100, 470, -200));
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(car.quaternion);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(car.quaternion);
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion).applyAxisAngle(up, firstPersonLookYaw).applyAxisAngle(right, -firstPersonLookPitch);
