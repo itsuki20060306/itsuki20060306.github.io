@@ -1,0 +1,1265 @@
+// carM.html のゲーム処理を起動するクラス。初期段階では既存の更新処理を保ったままモジュール化しています.
+class Game {
+  start() {
+// 3Dオブジェクトを配置する舞台です。
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xb9d9ef);
+scene.fog = new THREE.Fog(0xb9d9ef, 12000, 150000);
+// プレイヤーが見る視点。画角や描画距離もここで決めます。
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 1, 250000);
+// WebGLで3Dを画面に描く装置を用意します。
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+let accidentConfirmed = false;
+let goalReached = false;
+
+// 空と地面からの環境光、および影を作る太陽光を追加します。
+const ambientLight = new THREE.HemisphereLight(0xffffff, 0x64745a, 2);
+scene.add(ambientLight);
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(-3000, 6000, 4000);
+sun.castShadow = true;
+scene.add(sun);
+
+// デバッグ時だけ表示する10×10のタイル床です。
+const debugTileCanvas = document.createElement('canvas');
+debugTileCanvas.width = 100;
+debugTileCanvas.height = 100;
+const debugTileContext = debugTileCanvas.getContext('2d');
+debugTileContext.fillStyle = '#c5c9cc';
+debugTileContext.fillRect(0, 0, 100, 100);
+debugTileContext.fillStyle = '#b8bdc1';
+debugTileContext.fillRect(0, 0, 50, 50);
+debugTileContext.fillRect(50, 50, 50, 50);
+debugTileContext.strokeStyle = '#747b80';
+debugTileContext.lineWidth = 2;
+debugTileContext.strokeRect(1, 1, 98, 98);
+const debugTileTexture = new THREE.CanvasTexture(debugTileCanvas);
+debugTileTexture.wrapS = THREE.RepeatWrapping;
+debugTileTexture.wrapT = THREE.RepeatWrapping;
+debugTileTexture.repeat.set(20000, 20000);
+const debugTiles = new THREE.Mesh(
+  new THREE.PlaneGeometry(400000, 400000),
+  new THREE.MeshBasicMaterial({ map: debugTileTexture, side: THREE.DoubleSide })
+);
+debugTiles.rotation.x = -Math.PI / 2;
+debugTiles.position.y = -294;
+debugTiles.visible = false;
+scene.add(debugTiles);
+let savedSceneVisibility = null;
+const debugTrailGroup = new THREE.Group();
+debugTrailGroup.visible = false;
+scene.add(debugTrailGroup);
+const trailTileGeometry = new THREE.PlaneGeometry(9, 9);
+const trailTileMaterial = new THREE.MeshBasicMaterial({ color: 0xff3535, side: THREE.DoubleSide });
+const centerCrossingMaterial = new THREE.MeshBasicMaterial({ color: 0xffce32, side: THREE.DoubleSide });
+const trailTiles = new Map();
+const centerCrossingTileKeys = new Set();
+const trailPathSamples = [];
+const trailTileSize = 10;
+let lastTrailPosition = null;
+let trailResultSuccess = false;
+let centerLineCrossingCount = 0;
+let lastRoadSide = 0;
+let initialRoadSide = 0;
+function recordTrailSegment(fromX, fromZ, toX, toZ) {
+  const distance = Math.max(Math.abs(toX - fromX), Math.abs(toZ - fromZ));
+  const steps = Math.max(1, Math.ceil(distance / (trailTileSize / 2)));
+  for (let step = 0; step <= steps; step++) {
+    const t = step / steps;
+    const x = fromX + (toX - fromX) * t;
+    const z = fromZ + (toZ - fromZ) * t;
+    const tileX = Math.floor(x / trailTileSize);
+    const tileZ = Math.floor(z / trailTileSize);
+    const key = `${tileX},${tileZ}`;
+    if (!trailTiles.has(key)) {
+      const tile = new THREE.Mesh(trailTileGeometry, trailTileMaterial);
+      tile.rotation.x = -Math.PI / 2;
+      tile.position.set((tileX + 0.5) * trailTileSize, -293.5, (tileZ + 0.5) * trailTileSize);
+      debugTrailGroup.add(tile);
+      trailTiles.set(key, tile);
+    }
+    const sideDistance = roadCoordinates(x, z).lateral;
+    if (Math.abs(sideDistance) > 5) {
+      const roadSide = Math.sign(sideDistance);
+      if (initialRoadSide === 0) initialRoadSide = roadSide;
+      if (lastRoadSide !== 0 && roadSide !== lastRoadSide) {
+        centerLineCrossingCount++;
+      }
+      lastRoadSide = roadSide;
+      if (roadSide !== initialRoadSide) {
+        centerCrossingTileKeys.add(key);
+        trailTiles.get(key).material = centerCrossingMaterial;
+      }
+    }
+    trailPathSamples.push({ x, z, side: lastRoadSide || initialRoadSide });
+  }
+  lastTrailPosition = { x: toX, z: toZ };
+}
+function recordCurrentTrailPosition() {
+  car.updateMatrixWorld(true);
+  const rightFrontWheel = car.localToWorld(new THREE.Vector3(-520, -130, 650));
+  if (lastTrailPosition) {
+    recordTrailSegment(lastTrailPosition.x, lastTrailPosition.z, rightFrontWheel.x, rightFrontWheel.z);
+  } else {
+    recordTrailSegment(rightFrontWheel.x, rightFrontWheel.z, rightFrontWheel.x, rightFrontWheel.z);
+  }
+}
+function clearTrailTiles() {
+  for (const tile of trailTiles.values()) debugTrailGroup.remove(tile);
+  trailTiles.clear();
+  centerCrossingTileKeys.clear();
+  trailPathSamples.length = 0;
+  centerLineCrossingCount = 0;
+  lastRoadSide = 0;
+  initialRoadSide = 0;
+  lastTrailPosition = null;
+}
+function drawTrailResultMap() {
+  const canvas = document.getElementById('trailResultCanvas');
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const pixelRatio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(rect.width * pixelRatio);
+  canvas.height = Math.round(rect.height * pixelRatio);
+  const context = canvas.getContext('2d');
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  const width = rect.width;
+  const height = rect.height;
+  context.fillStyle = '#edf1f3';
+  context.fillRect(0, 0, width, height);
+  context.strokeStyle = '#d8dee2';
+  context.lineWidth = 1;
+  for (let x = 0; x <= width; x += 28) {
+    context.beginPath(); context.moveTo(x, 0); context.lineTo(x, height); context.stroke();
+  }
+  for (let y = 0; y <= height; y += 28) {
+    context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke();
+  }
+  const cells = Array.from(trailTiles.entries());
+  document.getElementById('centerLineCrossingCount').textContent = centerLineCrossingCount;
+  const roadLeft = [];
+  const roadRight = [];
+  const roadCenter = [];
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  const includeBounds = (point) => {
+    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+    minZ = Math.min(minZ, point.z); maxZ = Math.max(maxZ, point.z);
+  };
+  for (let z = finishZ; z <= playerStartZ; z += 500) {
+    const left = roadSidePoint(z, -roadHalfWidth);
+    const right = roadSidePoint(z, roadHalfWidth);
+    const center = roadSidePoint(z, 0);
+    roadLeft.push(left); roadRight.push(right); roadCenter.push(center);
+    includeBounds(left); includeBounds(right);
+  }
+  for (const [, tile] of cells) includeBounds(tile.position);
+  for (const sample of trailPathSamples) includeBounds(sample);
+  const padding = 34;
+  const spanX = Math.max(1, maxX - minX);
+  const spanZ = Math.max(1, maxZ - minZ);
+  const mapWidth = Math.max(1, width - padding * 2);
+  const mapHeight = Math.max(1, height - padding * 2);
+  const project = (x, z) => ({
+    x: padding + ((x - minX) / spanX) * mapWidth,
+    y: padding + ((z - minZ) / spanZ) * mapHeight
+  });
+  const roadLeftPoints = roadLeft.map((point) => project(point.x, point.z));
+  const roadRightPoints = roadRight.map((point) => project(point.x, point.z));
+  const roadCenterPoints = roadCenter.map((point) => project(point.x, point.z));
+  const tilePoints = cells.map(([key, tile]) => ({
+    key,
+    side: Math.sign(roadCoordinates(tile.position.x, tile.position.z).lateral),
+    ...project(tile.position.x, tile.position.z)
+  }));
+  const pathPoints = trailPathSamples.map((sample) => ({ ...project(sample.x, sample.z), side: sample.side }));
+  const colorForSide = (side) => side > 0 ? '#f36b45' : side < 0 ? '#3687ef' : '#ffd43b';
+  const resultColor = trailResultSuccess ? '#18a957' : '#e43232';
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.beginPath();
+  context.moveTo(roadLeftPoints[0].x, roadLeftPoints[0].y);
+  for (let i = 1; i < roadLeftPoints.length; i++) context.lineTo(roadLeftPoints[i].x, roadLeftPoints[i].y);
+  for (let i = roadRightPoints.length - 1; i >= 0; i--) context.lineTo(roadRightPoints[i].x, roadRightPoints[i].y);
+  context.closePath();
+  context.fillStyle = '#777f85';
+  context.fill();
+  context.strokeStyle = '#555d63';
+  context.lineWidth = 2;
+  context.stroke();
+  context.beginPath();
+  context.moveTo(roadCenterPoints[0].x, roadCenterPoints[0].y);
+  for (let i = 1; i < roadCenterPoints.length; i++) context.lineTo(roadCenterPoints[i].x, roadCenterPoints[i].y);
+  context.setLineDash([7, 7]);
+  context.strokeStyle = '#e6e9eb';
+  context.lineWidth = 2;
+  context.stroke();
+  context.setLineDash([]);
+  const finishLeftPoint = roadSidePoint(finishZ, -roadHalfWidth);
+  const finishRightPoint = roadSidePoint(finishZ, roadHalfWidth);
+  const finishLeft = project(finishLeftPoint.x, finishLeftPoint.z);
+  const finishRight = project(finishRightPoint.x, finishRightPoint.z);
+  context.beginPath();
+  context.moveTo(finishLeft.x, finishLeft.y);
+  context.lineTo(finishRight.x, finishRight.y);
+  context.strokeStyle = '#ffd43b';
+  context.lineWidth = 5;
+  context.stroke();
+  if (pathPoints.length > 1) {
+    let runStart = 0;
+    let runSide = pathPoints[0].side;
+    const strokeRun = (endIndex) => {
+      if (endIndex <= runStart) return;
+      context.beginPath();
+      context.moveTo(pathPoints[runStart].x, pathPoints[runStart].y);
+      for (let i = runStart + 1; i <= endIndex; i++) context.lineTo(pathPoints[i].x, pathPoints[i].y);
+      context.strokeStyle = colorForSide(runSide);
+      context.lineWidth = 9;
+      context.stroke();
+    };
+    for (let i = 1; i < pathPoints.length; i++) {
+      if (pathPoints[i].side !== runSide) {
+        strokeRun(i);
+        runStart = i - 1;
+        runSide = pathPoints[i].side;
+      }
+    }
+    strokeRun(pathPoints.length - 1);
+  }
+  const cellSize = Math.max(5, Math.min(9, Math.min(mapWidth, mapHeight) / 60));
+  for (const point of tilePoints) {
+    context.fillStyle = colorForSide(point.side);
+    context.fillRect(point.x - cellSize / 2, point.y - cellSize / 2, cellSize, cellSize);
+  }
+  if (pathPoints.length) {
+    for (const [point, fill, label] of [[pathPoints[0], '#34495e', 'S'], [pathPoints[pathPoints.length - 1], resultColor, 'E']]) {
+      context.beginPath();
+      context.arc(point.x, point.y, 11, 0, Math.PI * 2);
+      context.fillStyle = fill;
+      context.fill();
+      context.lineWidth = 2;
+      context.strokeStyle = '#fff';
+      context.stroke();
+      context.fillStyle = '#fff';
+      context.font = 'bold 11px sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(label, point.x, point.y + 0.5);
+    }
+  }
+}
+function drawSpeedChart() {
+  const canvas = document.getElementById('speedChartCanvas');
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const pixelRatio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(rect.width * pixelRatio);
+  canvas.height = Math.round(rect.height * pixelRatio);
+  const context = canvas.getContext('2d');
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  const width = rect.width;
+  const height = rect.height;
+  context.fillStyle = '#f7f8fa';
+  context.fillRect(0, 0, width, height);
+  const left = 48, right = 16, top = 12, bottom = 28;
+  const chartWidth = Math.max(1, width - left - right);
+  const chartHeight = Math.max(1, height - top - bottom);
+  const lastSample = speedHistory[speedHistory.length - 1] || { time: 0, speed: 0 };
+  const maxTime = Math.max(1, lastSample.time);
+  const maxSpeed = Math.max(20, Math.ceil(Math.max(...speedHistory.map((sample) => sample.speed), 0) / 20) * 20);
+  context.font = '11px sans-serif';
+  context.textAlign = 'right';
+  context.textBaseline = 'middle';
+  for (let tick = 0; tick <= 4; tick++) {
+    const y = top + chartHeight * (1 - tick / 4);
+    const value = maxSpeed * tick / 4;
+    context.beginPath();
+    context.moveTo(left, y);
+    context.lineTo(width - right, y);
+    context.strokeStyle = '#d7dde2';
+    context.lineWidth = 1;
+    context.stroke();
+    context.fillStyle = '#53616b';
+    context.fillText(value.toFixed(0), left - 7, y);
+  }
+  context.textAlign = 'center';
+  context.textBaseline = 'top';
+  for (let tick = 0; tick <= 2; tick++) {
+    const x = left + chartWidth * tick / 2;
+    const value = maxTime * tick / 2;
+    context.beginPath();
+    context.moveTo(x, top);
+    context.lineTo(x, top + chartHeight);
+    context.strokeStyle = '#e2e6e9';
+    context.stroke();
+    context.fillStyle = '#53616b';
+    context.fillText(`${value.toFixed(1)}秒`, x, top + chartHeight + 5);
+  }
+  if (!speedHistory.length) return;
+  const pointFor = (sample) => ({
+    x: left + (sample.time / maxTime) * chartWidth,
+    y: top + chartHeight * (1 - sample.speed / maxSpeed)
+  });
+  const points = speedHistory.map(pointFor);
+  context.beginPath();
+  context.moveTo(points[0].x, top + chartHeight);
+  context.lineTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
+  context.lineTo(points[points.length - 1].x, top + chartHeight);
+  context.closePath();
+  const fill = context.createLinearGradient(0, top, 0, top + chartHeight);
+  fill.addColorStop(0, '#2f9de766');
+  fill.addColorStop(1, '#2f9de708');
+  context.fillStyle = fill;
+  context.fill();
+  context.beginPath();
+  context.moveTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
+  context.strokeStyle = '#147fc0';
+  context.lineWidth = 3;
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+  context.stroke();
+}
+function showTileTrailResult(success) {
+  trailResultSuccess = success;
+  trailTileMaterial.color.setHex(success ? 0x20d768 : 0xff3434);
+  debugTiles.visible = false;
+  debugTrailGroup.visible = false;
+  document.getElementById('debugModeToggle').disabled = true;
+  const overlay = document.getElementById('trailResultOverlay');
+  overlay.hidden = false;
+  overlay.scrollTop = 0;
+  requestAnimationFrame(() => {
+    drawTrailResultMap();
+    drawSpeedChart();
+  });
+}
+function restoreTileTrailResultView() {
+  document.getElementById('trailResultOverlay').hidden = true;
+  const debugEnabled = document.getElementById('debugModeToggle').getAttribute('aria-pressed') === 'true';
+  debugTiles.visible = debugEnabled;
+  debugTrailGroup.visible = debugEnabled;
+  document.getElementById('debugModeToggle').disabled = false;
+}
+
+// 道路の中心線を左右に振り、山あいを抜けるカーブを作ります。
+const roadHalfWidth = 2500;
+const roadHalfLength = 100000;
+const playerStartZ = roadHalfLength - 10000;
+const roadSurfaceY = -293;
+const roadCurveAmplitude = 8000;
+const roadCurveFrequency = 0.0001;
+const roadCurveOrigin = 22000;
+const road = new Road({
+  THREE,
+  roadHalfWidth,
+  roadHalfLength,
+  roadSurfaceY,
+  roadCurveAmplitude,
+  roadCurveFrequency,
+  roadCurveOrigin
+});
+const roadCenterX = (z) => road.centerX(z);
+const roadSlopeX = (z) => road.slopeX(z);
+const roadYaw = (z) => road.yaw(z);
+const roadForwardYaw = (z) => road.forwardYaw(z);
+const roadSidePoint = (z, lateralOffset, heightAboveRoad = 0) => road.sidePoint(z, lateralOffset, heightAboveRoad);
+const roadCoordinates = (x, z) => road.coordinates(x, z);
+// 山と崖を道路の両側に沿う、途切れのない地形として作ります。
+const mountainMaterial = new THREE.MeshStandardMaterial({ color: 0x626963, roughness: 1, side: THREE.DoubleSide });
+const cliffMaterial = new THREE.MeshStandardMaterial({ color: 0x77736b, roughness: 1, side: THREE.DoubleSide });
+function addRoadsideTerrain(side, width, lateralSegments, material, heightAt) {
+  const longitudinalSegments = 400;
+  const rowSize = lateralSegments + 1;
+  const positions = [];
+  const indices = [];
+  for (let row = 0; row <= longitudinalSegments; row++) {
+    const z = -roadHalfLength + (roadHalfLength * 2 * row) / longitudinalSegments;
+    for (let column = 0; column <= lateralSegments; column++) {
+      const distance = width * column / lateralSegments;
+      const point = roadSidePoint(z, side * (roadHalfWidth + distance), heightAt(distance, z));
+      positions.push(point.x, point.y, point.z);
+      if (row < longitudinalSegments && column < lateralSegments) {
+        const a = row * rowSize + column;
+        const b = a + rowSize;
+        const c = a + 1;
+        const d = b + 1;
+        indices.push(a, b, c, c, b, d);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.addAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const terrain = new THREE.Mesh(geometry, material);
+  terrain.receiveShadow = true;
+  terrain.castShadow = true;
+  scene.add(terrain);
+}
+addRoadsideTerrain(1, 34000, 34, mountainMaterial, (distance, z) => {
+  const ridge = 8200 + 1300 * Math.sin(z * 0.000055) + 650 * Math.sin(z * 0.00013 + 1.7);
+  return ridge * (1 - Math.exp(-distance / 7200));
+});
+addRoadsideTerrain(-1, 15000, 60, cliffMaterial, (distance, z) => {
+  const cliffDepth = 14000 + 900 * Math.sin(z * 0.000045 + 0.8) + 450 * Math.sin(z * 0.00011);
+  const t = Math.min(1, distance / 1200);
+  const steepDrop = t * t * (3 - 2 * t);
+  return -cliffDepth * steepDrop;
+});
+// カーブに沿う道路面を帯状の三角形で作ります。
+const asphalt = new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: 0.95, side: THREE.DoubleSide });
+const roadVertices = [];
+const roadIndices = [];
+const roadSteps = 400;
+for (let index = 0; index <= roadSteps; index++) {
+  const z = -roadHalfLength + (roadHalfLength * 2 * index) / roadSteps;
+  const left = roadSidePoint(z, -roadHalfWidth);
+  const right = roadSidePoint(z, roadHalfWidth);
+  roadVertices.push(left.x, left.y, left.z, right.x, right.y, right.z);
+  if (index > 0) {
+    const previousLeft = (index - 1) * 2;
+    const previousRight = previousLeft + 1;
+    const currentLeft = index * 2;
+    const currentRight = currentLeft + 1;
+    roadIndices.push(previousLeft, currentLeft, previousRight, previousRight, currentLeft, currentRight);
+  }
+}
+const roadGeometry = new THREE.BufferGeometry();
+roadGeometry.addAttribute('position', new THREE.Float32BufferAttribute(roadVertices, 3));
+roadGeometry.setIndex(roadIndices);
+roadGeometry.computeVertexNormals();
+const mountainRoad = new THREE.Mesh(roadGeometry, asphalt);
+mountainRoad.receiveShadow = true;
+scene.add(mountainRoad);
+
+// ガードレールと当たり判定をカーブに沿わせます。
+const guardrailMeshes = [];
+let guardrailsVisible = true;
+const guardrailBeamMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa2a8, metalness: 0.75, roughness: 0.35 });
+const guardrailPostMaterial = new THREE.MeshStandardMaterial({ color: 0x535b61, metalness: 0.45, roughness: 0.55 });
+function addGuardrailTube(points) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const rail = new THREE.Mesh(new THREE.TubeGeometry(curve, points.length * 2, 48, 8, false), guardrailBeamMaterial);
+  rail.castShadow = false;
+  rail.receiveShadow = false;
+  scene.add(rail);
+  guardrailMeshes.push(rail);
+}
+for (const side of [-1, 1]) {
+  const offset = side * (roadHalfWidth + 120);
+  const lowerRail = [];
+  const upperRail = [];
+  for (let z = -roadHalfLength; z <= roadHalfLength; z += 1000) {
+    lowerRail.push(roadSidePoint(z, offset, 180));
+    upperRail.push(roadSidePoint(z, offset, 360));
+  }
+  addGuardrailTube(lowerRail);
+  addGuardrailTube(upperRail);
+  const postGeometry = new THREE.BoxGeometry(90, 600, 90);
+  for (let z = -98000; z <= 98000; z += 4000) {
+    const post = new THREE.Mesh(postGeometry, guardrailPostMaterial);
+    post.position.copy(roadSidePoint(z, offset, 200));
+    post.rotation.y = roadYaw(z);
+    post.castShadow = false;
+    scene.add(post);
+    guardrailMeshes.push(post);
+  }
+}
+for (const endZ of [-roadHalfLength, roadHalfLength]) {
+  const yaw = roadYaw(endZ);
+  for (const height of [180, 360]) {
+    const endRail = new THREE.Mesh(new THREE.BoxGeometry(roadHalfWidth * 2, 70, 90), guardrailBeamMaterial);
+    endRail.position.set(roadCenterX(endZ), roadSurfaceY + height, endZ);
+    endRail.rotation.y = yaw;
+    scene.add(endRail);
+    guardrailMeshes.push(endRail);
+  }
+  const postGeometry = new THREE.BoxGeometry(90, 600, 90);
+  for (let offset = -2800; offset <= 2800; offset += 1400) {
+    const post = new THREE.Mesh(postGeometry, guardrailPostMaterial);
+    post.position.copy(roadSidePoint(endZ, offset, 200));
+    post.rotation.y = yaw;
+    scene.add(post);
+    guardrailMeshes.push(post);
+  }
+}
+
+// 道路の奥にゴールテープとアーチを設置します。
+const finishZ = -roadHalfLength + 7000;
+const finishGold = new THREE.MeshStandardMaterial({ color: 0xffc928, metalness: 0.55, roughness: 0.3, emissive: 0x6b3d00 });
+const finishWhite = new THREE.MeshStandardMaterial({ color: 0xfff4ce, roughness: 0.45 });
+const finishPostGeometry = new THREE.BoxGeometry(180, 2600, 180);
+for (const side of [-1, 1]) {
+  const post = new THREE.Mesh(finishPostGeometry, finishGold);
+  post.position.copy(roadSidePoint(finishZ, side * (roadHalfWidth + 250), 1300));
+  post.rotation.y = roadYaw(finishZ);
+  scene.add(post);
+}
+for (let lateral = -roadHalfWidth; lateral < roadHalfWidth; lateral += 500) {
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(510, 180, 90), Math.floor((lateral + roadHalfWidth) / 500) % 2 === 0 ? finishWhite : finishGold);
+  tape.position.copy(roadSidePoint(finishZ, lateral + 250, 1900));
+  tape.rotation.y = roadYaw(finishZ);
+  scene.add(tape);
+}
+const finishStripe = new THREE.Mesh(new THREE.BoxGeometry(roadHalfWidth * 2, 18, 220), finishGold);
+finishStripe.position.copy(roadSidePoint(finishZ, 0, 8));
+finishStripe.rotation.y = roadYaw(finishZ);
+scene.add(finishStripe);
+
+// 道路の中央に破線を引き、カーブの向きを分かりやすくします。
+const paint = new THREE.MeshStandardMaterial({ color: 0xf4f0d8, roughness: 0.8 });
+for (let z = -99000; z <= 99000; z += 1800) {
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(70, 8, 900), paint);
+  mark.position.set(roadCenterX(z), roadSurfaceY + 5, z);
+  mark.rotation.y = roadYaw(z);
+  scene.add(mark);
+}
+
+
+// 操作する車
+// プレイヤーが操作する車を複数の部品で組み立てる親グループです。
+const car = new THREE.Group();
+scene.add(car);
+car.position.copy(roadSidePoint(playerStartZ, -roadHalfWidth * 0.5));
+car.position.y = 234;
+car.scale.setScalar(1.7);
+// Nマークが車の前に来るよう、車体とマークを一緒に180度回転します。
+car.rotation.y = roadForwardYaw(playerStartZ);
+recordCurrentTrailPosition();
+// 操作車は山道のスタート地点に配置します。
+// 車体、屋根、タイヤを作成し、親グループにまとめます。
+const body = new THREE.Mesh(new THREE.BoxGeometry(900, 400, 2000), new THREE.MeshStandardMaterial({ color: 0xe74732, roughness: 0.55 }));
+body.position.y = -20;
+body.castShadow = true;
+body.receiveShadow = true;
+car.add(body);
+// 前照灯と後部ランプを車体に取り付けます。前照灯はボタンで照射します。
+const headlightBulbs = [];
+const headlightSpots = [];
+for (const x of [-300, 300]) {
+  const bulb = new THREE.Mesh(new THREE.BoxGeometry(180, 100, 28), new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0x000000 }));
+  bulb.position.set(x, 75, 1008);
+  car.add(bulb);
+  headlightBulbs.push(bulb);
+  const target = new THREE.Object3D();
+  target.position.set(x, 40, 6500);
+  car.add(target);
+  const spot = new THREE.SpotLight(0xfff1c2, 0, 9000, Math.PI / 7, 0.35, 1.2);
+  spot.position.set(x, 65, 990);
+  spot.target = target;
+  car.add(spot);
+  headlightSpots.push(spot);
+}
+const rearLamps = [];
+for (const x of [-300, 300]) {
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(180, 110, 30), new THREE.MeshStandardMaterial({ color: 0x4d0808, emissive: 0x000000 }));
+  lamp.position.set(x, 75, -1008);
+  car.add(lamp);
+  rearLamps.push(lamp);
+}
+const signalLamps = { left: [], right: [] };
+for (const x of [-390, 390]) {
+  const side = x < 0 ? 'right' : 'left';
+  for (const z of [-1005, 1005]) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(95, 90, 32), new THREE.MeshStandardMaterial({ color: 0x5a3200, emissive: 0x000000 }));
+    lamp.position.set(x, 95, z);
+    car.add(lamp);
+    signalLamps[side].push(lamp);
+  }
+}
+
+const roof = new THREE.Mesh(new THREE.BoxGeometry(760, 330, 1050), new THREE.MeshStandardMaterial({ color: 0x383a3d, roughness: 0.65, metalness: 0 }));
+roof.position.set(0, 345, -120);
+roof.castShadow = true;
+car.add(roof);
+// タイヤのグループを保存し、走行時に回転させます。
+const wheels = [];
+const tireMaterial = new THREE.MeshStandardMaterial({ color: 0x202124, roughness: 0.9 });
+const hubMaterial = new THREE.MeshStandardMaterial({ color: 0xc8cbd0, metalness: 0.65, roughness: 0.3 });
+for (const x of [-520, 520]) {
+  for (const z of [-620, 650]) {
+    const wheel = new THREE.Group();
+    wheel.position.set(x, -130, z);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(180, 180, 130, 32), tireMaterial);
+        tire.rotation.z = Math.PI / 2;
+    tire.castShadow = true;
+    wheel.add(tire);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(92, 92, 136, 24), hubMaterial);
+    hub.rotation.z = Math.PI / 2;
+    wheel.add(hub);
+    car.add(wheel);
+    wheels.push(wheel);
+  }
+}
+
+// 後方・斜め後方を映すミラー用カメラと、車体に取り付ける鏡面を作ります。
+const mirrorViews = [];
+const mirrorMeshes = [];
+const mirrorFrameMaterial = new THREE.MeshStandardMaterial({ color: 0x20262c, roughness: 0.55, metalness: 0.25 });
+function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targetHeight = 128) {
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 36, height + 36, 30), mirrorFrameMaterial);
+  frame.position.set(x, y, z);
+  frame.rotation.y = Math.PI;
+  car.add(frame);
+  const target = new THREE.WebGLRenderTarget(targetWidth, targetHeight, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBFormat
+  });
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: target.texture }));
+  glass.position.set(x, y, z - 16);
+  glass.rotation.y = Math.PI;
+  car.add(glass);
+  mirrorMeshes.push(frame, glass);
+  const mirrorCamera = new THREE.PerspectiveCamera(76, targetWidth / targetHeight, 10, 120000);
+  mirrorViews.push({ camera: mirrorCamera, target, position: new THREE.Vector3(x, y, z - 20), yaw });
+}
+addRearViewMirror(180, 790, 1050, 420, 120, 0, 384, 128);
+addRearViewMirror(-1050, 560, 900, 300, 170, 0.48);
+addRearViewMirror(1050, 560, 900, 300, 170, -0.48);
+
+// 車の前後左右が分かるよう、車体の周囲に方角マークを表示します。
+// 車の周囲に方角を示すラベルを描画して取り付けます。
+const directionMarks = [];
+function addDirectionMark(label, x, z) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  context.fillStyle = 'rgba(255,255,255,0.94)';
+  context.beginPath();
+  context.arc(128, 128, 112, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = '#17212d';
+  context.lineWidth = 12;
+  context.stroke();
+  context.fillStyle = '#17212d';
+  context.font = 'bold 150px sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(label, 128, 133);
+  const texture = new THREE.CanvasTexture(canvas);
+  const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
+  mark.position.set(x, 780, z);
+  mark.scale.set(240, 240, 1);
+  mark.visible = false;
+  car.add(mark);
+  directionMarks.push(mark);
+}
+addDirectionMark('N', 0, 1450);
+addDirectionMark('E', -850, 0);
+addDirectionMark('W', 850, 0);
+addDirectionMark('S', 0, -1450);
+
+// 押されているキーを記録し、押下・解放・ウィンドウ離脱を追跡します。
+const keys = Object.create(null);
+let driveMode = 'forward';
+const driveModeSequence = ['forward', 'parking', 'reverse', 'neutral'];
+const driveModeDisplay = document.getElementById('driveModeDisplay');
+function updateDriveModeDisplay() {
+  driveModeDisplay.querySelectorAll('.driveModeRow').forEach((row) => {
+    row.classList.toggle('active', row.dataset.mode === driveMode);
+  });
+}
+updateDriveModeDisplay();
+window.addEventListener('keydown', (event) => {
+  if (['KeyW', 'KeyS', 'KeyA', 'KeyD'].includes(event.code)) event.preventDefault();
+  if (event.code === 'KeyS' && !event.repeat) {
+    driveMode = driveModeSequence[(driveModeSequence.indexOf(driveMode) + 1) % driveModeSequence.length];
+    if (driveMode === 'parking') speed = 0;
+    updateDriveModeDisplay();
+  }
+  keys[event.key] = true;
+  keys[event.code] = true;
+});
+window.addEventListener('keyup', (event) => {
+  keys[event.key] = false; keys[event.code] = false;
+});
+window.addEventListener('blur', () => {
+  for (const key in keys) keys[key] = false;
+});
+
+
+// UIパネル操作は専用クラスに委譲します。
+new ControlsPanel();
+
+const debugModeToggle = document.getElementById("debugModeToggle");
+debugModeToggle.addEventListener("click", () => {
+  const enabled = debugModeToggle.getAttribute("aria-pressed") !== "true";
+  debugModeToggle.setAttribute("aria-pressed", String(enabled));
+  debugModeToggle.textContent = enabled ? "on" : "off";
+  debugModeToggle.classList.toggle("active", enabled);
+  directionMarks.forEach((mark) => { mark.visible = enabled; });
+  if (enabled) {
+    savedSceneVisibility = new Map(scene.children.map((object) => [object, object.visible]));
+    scene.children.forEach((object) => { object.visible = object === debugTiles || object === debugTrailGroup; });
+    debugTiles.visible = true;
+    debugTrailGroup.visible = true;
+    scene.background.setHex(0x202428);
+    scene.fog = null;
+  } else {
+    if (savedSceneVisibility) {
+      savedSceneVisibility.forEach((visible, object) => { object.visible = visible; });
+      savedSceneVisibility = null;
+    }
+    debugTiles.visible = false;
+    debugTrailGroup.visible = false;
+    const skyColor = nightMode ? 0x081426 : 0xb9d9ef;
+    scene.background.setHex(skyColor);
+    scene.fog = new THREE.Fog(skyColor, 12000, 150000);
+  }
+});
+// 車速・車の進行向き・カメラ向き・一人称視点の状態を保持します。
+let speed = 0;
+let simulationElapsed = 0;
+let lastSpeedSampleTime = -Infinity;
+const speedHistory = [];
+function recordSpeedSample(force = false) {
+  if (!force && simulationElapsed - lastSpeedSampleTime < 0.1) return;
+  const sample = { time: simulationElapsed, speed: Math.abs(speed * 0.0036) };
+  const previous = speedHistory[speedHistory.length - 1];
+  if (previous && Math.abs(previous.time - sample.time) < 0.000001) speedHistory[speedHistory.length - 1] = sample;
+  else speedHistory.push(sample);
+  lastSpeedSampleTime = simulationElapsed;
+}
+recordSpeedSample(true);
+let falling = false;
+let fallSpeed = 0;
+let fallDirection = 0;
+let movementYaw = car.rotation.y;
+let cameraYaw = 0;
+let firstPersonView = false;
+let cockpitVisible = true;
+let firstPersonLookYaw = 0;
+let firstPersonLookPitch = 0;
+let thirdPersonLookPitch = 0;
+let isDraggingView = false;
+let previousPointerX = 0;
+let previousPointerY = 0;
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  isDraggingView = true;
+  previousPointerX = event.clientX;
+  previousPointerY = event.clientY;
+  renderer.domElement.setPointerCapture(event.pointerId);
+});
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (!isDraggingView) return;
+  const deltaX = event.clientX - previousPointerX;
+  const deltaY = event.clientY - previousPointerY;
+  previousPointerX = event.clientX;
+  previousPointerY = event.clientY;
+  if (firstPersonView) {
+    firstPersonLookYaw = THREE.Math.clamp(firstPersonLookYaw + deltaX * 0.004, -1.35, 1.35);
+    firstPersonLookPitch = THREE.Math.clamp(firstPersonLookPitch - deltaY * 0.003, -0.55, 0.55);
+  } else {
+    cameraYaw -= deltaX * 0.004;
+    thirdPersonLookPitch = THREE.Math.clamp(thirdPersonLookPitch - deltaY * 0.003, -0.35, 0.55);
+  }
+});
+renderer.domElement.addEventListener('pointerup', () => { isDraggingView = false; });
+renderer.domElement.addEventListener('pointercancel', () => { isDraggingView = false; });
+function resetCarPosition() {
+  restoreTileTrailResultView();
+  clearTrailTiles();
+  trailTileMaterial.color.setHex(0xffb52e);
+  accidentConfirmed = false;
+  document.getElementById('accidentOverlay').hidden = true;
+  document.getElementById('goalOverlay').hidden = true;
+  goalReached = false;
+  car.position.copy(roadSidePoint(playerStartZ, -roadHalfWidth * 0.5));
+  car.position.y = 234;
+  car.rotation.set(0, roadForwardYaw(playerStartZ), 0);
+  recordCurrentTrailPosition();
+  speed = 0;
+  simulationElapsed = 0;
+  lastSpeedSampleTime = -Infinity;
+  speedHistory.length = 0;
+  recordSpeedSample(true);
+  driveMode = 'forward';
+  updateDriveModeDisplay();
+  falling = false;
+  fallSpeed = 0;
+  fallDirection = 0;
+  movementYaw = roadForwardYaw(playerStartZ);
+  for (const key in keys) keys[key] = false;
+}
+// UI部品を取得し、スライダーやボタンの操作をゲーム状態へ反映します。
+const speedControl = document.getElementById('speedControl');
+const speedValue = document.getElementById('speedValue');
+const currentSpeedValue = document.getElementById("currentSpeedValue");
+speedControl.addEventListener('input', () => { speedValue.textContent = `${Number(speedControl.value).toFixed(1)}倍`; });
+document.getElementById('cameraLeft').addEventListener('click', () => { if (firstPersonView) firstPersonLookYaw = THREE.Math.clamp(firstPersonLookYaw - Math.PI / 2, -1.35, 1.35); else cameraYaw += Math.PI / 2; });
+document.getElementById('cameraRight').addEventListener('click', () => { if (firstPersonView) firstPersonLookYaw = THREE.Math.clamp(firstPersonLookYaw + Math.PI / 2, -1.35, 1.35); else cameraYaw -= Math.PI / 2; });
+document.getElementById('cameraMode').addEventListener('click', (event) => {
+  firstPersonView = !firstPersonView;
+  event.currentTarget.textContent = firstPersonView ? '三人称視点' : '一人称視点';
+  document.body.classList.toggle('first-person', firstPersonView);
+});
+const cockpitSpeed = document.getElementById('cockpitSpeed');
+const steeringWheel = document.getElementById('steeringWheel');
+const cockpitOverlay = document.getElementById('cockpitOverlay');
+const cockpitToggle = document.getElementById('cockpitToggle');
+cockpitToggle.addEventListener('click', () => {
+  cockpitVisible = !cockpitVisible;
+  document.body.classList.toggle('cockpit-hidden', !cockpitVisible);
+  cockpitToggle.textContent = cockpitVisible ? '一人称内装を隠す' : '一人称内装を表示';
+  cockpitToggle.setAttribute('aria-pressed', String(cockpitVisible));
+});
+const guardrailToggle = document.getElementById('guardrailToggle');
+guardrailToggle.addEventListener('click', () => {
+  guardrailsVisible = !guardrailsVisible;
+  for (const rail of guardrailMeshes) rail.visible = guardrailsVisible;
+  guardrailToggle.textContent = guardrailsVisible ? 'ガードレールを消す' : 'ガードレールを出す';
+  guardrailToggle.setAttribute('aria-pressed', String(guardrailsVisible));
+});
+// フレーム間の経過時間を測り、動きを画面更新頻度に左右されにくくします。
+let beamMode = "off";
+let trafficBeamOn = false;
+let nightMode = false;
+let activeSignal = null;
+let signalElapsed = 0;
+const timeOfDayButton = document.getElementById('timeOfDayButton');
+const leftSignalButton = document.getElementById('leftSignalButton');
+const rightSignalButton = document.getElementById('rightSignalButton');
+function setSignal(side) {
+  activeSignal = activeSignal === side ? null : side;
+  for (const [name, button] of [['left', leftSignalButton], ['right', rightSignalButton]]) {
+    const isActive = activeSignal === name;
+    button.classList.toggle('active', isActive);
+    button.setAttribute('aria-pressed', String(isActive));
+  }
+}
+timeOfDayButton.addEventListener('click', () => {
+  nightMode = !nightMode;
+  const skyColor = nightMode ? 0x081426 : 0xb9d9ef;
+  scene.background.setHex(skyColor);
+  scene.fog.color.setHex(skyColor);
+  ambientLight.intensity = nightMode ? 0.3 : 2;
+  sun.intensity = nightMode ? 0.15 : 2;
+  timeOfDayButton.textContent = nightMode ? '昼にする' : '夜にする';
+  timeOfDayButton.classList.toggle('active', nightMode);
+  timeOfDayButton.setAttribute('aria-pressed', String(nightMode));
+});
+function updateTrafficHeadlights(vehicle) {
+  for (const bulb of vehicle.userData.headlightBulbs || []) {
+    bulb.material.emissive.setHex(trafficBeamOn ? 0xffe48a : 0x000000);
+    bulb.material.emissiveIntensity = 3.5;
+  }
+  for (const spot of vehicle.userData.headlightSpots || []) {
+    spot.intensity = trafficBeamOn ? 30 : 0;
+    spot.distance = trafficBeamOn ? 24000 : 0;
+    spot.angle = Math.PI / 4;
+    spot.penumbra = 0.4;
+  }
+}
+function setTrafficBeamOn(enabled) {
+  trafficBeamOn = enabled;
+  for (const vehicle of oncomingCars) updateTrafficHeadlights(vehicle);
+  const button = document.getElementById('trafficHeadlightToggleButton');
+  button.textContent = enabled ? '消灯' : '点灯';
+  button.setAttribute('aria-pressed', String(enabled));
+  button.classList.toggle('active', enabled);
+}
+function setBeamMode(mode) {
+  beamMode = beamMode === mode ? 'off' : mode;
+  const lowOn = beamMode === 'low';
+  const highOn = beamMode === 'high';
+  for (const bulb of headlightBulbs) {
+    bulb.material.emissive.setHex(beamMode === 'off' ? 0x000000 : 0xffe48a);
+    bulb.material.emissiveIntensity = highOn ? 3.5 : 2.2;
+  }
+  for (const spot of headlightSpots) {
+    spot.intensity = lowOn ? 9 : highOn ? 22 : 0;
+    spot.distance = lowOn ? 7000 : highOn ? 16000 : 0;
+    spot.angle = lowOn ? Math.PI / 6 : Math.PI / 5;
+    spot.penumbra = 0.35;
+  }
+}
+document.getElementById('trafficHeadlightToggleButton').addEventListener('click', () => setTrafficBeamOn(!trafficBeamOn));
+leftSignalButton.addEventListener('click', () => setSignal('left'));
+rightSignalButton.addEventListener('click', () => setSignal('right'));
+window.addEventListener('keydown', (event) => {
+  if (event.repeat) return;
+  const key = event.key.toLowerCase();
+  if (key === 'r') {
+    event.preventDefault();
+    resetCarPosition();
+  } else if (key === 'l') {
+    event.preventDefault();
+    setBeamMode(beamMode === 'off' ? 'low' : 'off');
+  } else if (key === 'o') {
+    event.preventDefault();
+    setBeamMode(beamMode === 'low' ? 'high' : 'low');
+  }
+});
+
+const clock = new THREE.Clock();
+// car3.html と同じ車種・速度設定を使い、対向車線の道路端に出します。
+const oncomingCars = [];
+function makeTrafficCar() {
+  const kind = document.getElementById('trafficType').value;
+  const size = Number(document.getElementById('trafficSize').value);
+  const speed = Number(document.getElementById('trafficSpeed').value) / 0.0036;
+  const configs = {
+    car: { width: 900, height: 400, length: 2000, wheelX: 520, wheelZ: [-620, 650], cabin: true },
+    truck: { width: 1050, height: 550, length: 3000, wheelX: 600, wheelZ: [-1050, 1050], cabin: true },
+    bicycle: { width: 180, height: 1500, length: 1500, wheelX: 0, wheelZ: [-520, 520], cabin: false }
+  };
+  const cfg = configs[kind];
+  const vehicle = new THREE.Group();
+  vehicle.userData.headlightBulbs = [];
+  vehicle.userData.headlightSpots = [];
+  if (kind !== 'bicycle') {
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, cfg.height, cfg.length), new THREE.MeshStandardMaterial({ color: [0x2878c7, 0xf4c542, 0xeeeeee, 0x38a06c][Math.floor(Math.random() * 4)], roughness: 0.55 }));
+    shell.position.y = -20;
+    shell.castShadow = true;
+    vehicle.add(shell);
+  }
+  if (cfg.cabin) {
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.84, cfg.height * 0.82, cfg.length * 0.52), new THREE.MeshStandardMaterial({ color: 0x383a3d, roughness: 0.65 }));
+    cabin.position.set(0, cfg.height * 0.82, -cfg.length * 0.06);
+    vehicle.add(cabin);
+    if (kind === 'truck') {
+      const cargo = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.92, 850, cfg.length * 0.58), new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.8 }));
+      cargo.position.set(0, 600, -cfg.length * 0.18);
+      cargo.castShadow = true;
+      vehicle.add(cargo);
+    }
+  } else if (kind === 'bicycle') {
+    const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x202124, roughness: 0.9 });
+    for (const z of cfg.wheelZ) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(340, 340, 42, 32), wheelMaterial);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(0, 40, z);
+      vehicle.add(wheel);
+    }
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xd9382b, roughness: 0.55 });
+    const addBar = (a, b, radius = 24) => {
+      const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, start.distanceTo(end), 12), frameMat);
+      bar.position.copy(start).add(end).multiplyScalar(0.5);
+      bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.sub(start).normalize());
+      vehicle.add(bar);
+    };
+    addBar([0, 40, -520], [0, 520, -100]); addBar([0, 520, -100], [0, 40, 520]);
+    addBar([0, 40, -520], [0, 40, 520]); addBar([0, 40, 520], [0, 520, -100]);
+    addBar([0, 520, -100], [0, 650, 180], 18);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(150, 420, 180), new THREE.MeshStandardMaterial({ color: 0x26384a, roughness: 0.8 }));
+    torso.position.set(0, 850, -20); vehicle.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(105, 16, 16), new THREE.MeshStandardMaterial({ color: 0xd8a47c }));
+    head.position.set(0, 1160, 80); vehicle.add(head);
+  }
+  for (const z of (kind === 'bicycle' ? [] : cfg.wheelZ)) {
+    for (const side of (cfg.wheelX ? [-1, 1] : [0])) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(180, 180, 130, 24), tireMaterial);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(side * cfg.wheelX, -cfg.height * 0.28, z);
+      vehicle.add(wheel);
+    }
+  }
+  // 対向車の前照灯と照射ライトを車体の前端に取り付けます。
+  const trafficBulbMaterial = new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0x000000, emissiveIntensity: 2.5 });
+  for (const x of (cfg.width > 400 ? [-cfg.width * 0.32, cfg.width * 0.32] : [0])) {
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(130, 90, 35), trafficBulbMaterial.clone());
+    bulb.position.set(x, cfg.height * 0.18, cfg.length / 2 + 12);
+    vehicle.add(bulb);
+    vehicle.userData.headlightBulbs.push(bulb);
+  }
+  const trafficLightTarget = new THREE.Object3D();
+  trafficLightTarget.position.set(0, cfg.height * 0.12, cfg.length / 2 + 8000);
+  vehicle.add(trafficLightTarget);
+  const trafficSpot = new THREE.SpotLight(0xffefc4, 0, 13000, Math.PI / 5, 0.4, 1.2);
+  trafficSpot.position.set(0, cfg.height * 0.18, cfg.length / 2);
+  trafficSpot.target = trafficLightTarget;
+  vehicle.add(trafficSpot);
+  vehicle.userData.headlightSpots.push(trafficSpot);
+  vehicle.scale.setScalar(size * (kind === 'bicycle' ? 1 : 1.7));
+  vehicle.userData.travelSpeed = speed;
+  vehicle.userData.laneChangeRate = kind === 'truck' ? 1 : kind === 'bicycle' ? 4 : 3;
+  vehicle.userData.kind = kind;
+  const vehicleScale = size * (kind === 'bicycle' ? 1 : 1.7);
+  vehicle.userData.worldY = kind === 'bicycle' ? 307 * size : (cfg.height * 0.28 + 180) * vehicleScale - 293;
+  vehicle.userData.laneOffset = roadHalfWidth - (cfg.width * vehicleScale) / 2 - 120;
+  vehicle.userData.halfWidth = cfg.width * vehicleScale / 2;
+  vehicle.userData.halfLength = cfg.length * vehicleScale / 2;
+  vehicle.userData.alongZ = -roadHalfLength + 5000;
+  vehicle.position.copy(roadSidePoint(vehicle.userData.alongZ, vehicle.userData.laneOffset));
+  vehicle.position.y = vehicle.userData.worldY;
+  vehicle.rotation.y = roadYaw(vehicle.userData.alongZ);
+  scene.add(vehicle);
+  oncomingCars.push(vehicle);
+  updateTrafficHeadlights(vehicle);
+}
+document.getElementById('spawnTrafficButton').addEventListener('click', makeTrafficCar);
+document.getElementById('trafficSize').addEventListener('input', (event) => { document.getElementById('trafficSizeValue').textContent = `${Number(event.target.value).toFixed(1)}倍`; });
+document.getElementById('trafficSpeed').addEventListener('input', (event) => { document.getElementById('trafficSpeedValue').textContent = `${event.target.value} km/h`; });
+function finishCourse() {
+  recordCurrentTrailPosition();
+  recordSpeedSample(true);
+  showTileTrailResult(true);
+  goalReached = true;
+  speed = 0;
+  for (const key in keys) keys[key] = false;
+  document.getElementById('goalOverlay').hidden = false;
+}
+function confirmAccident() {
+  recordCurrentTrailPosition();
+  recordSpeedSample(true);
+  showTileTrailResult(false);
+  accidentConfirmed = true;
+  speed = 0;
+  for (const key in keys) keys[key] = false;
+  document.getElementById('accidentOverlay').hidden = false;
+}
+// 毎フレーム呼び出され、運転・路面判定・カメラを更新して描画します。
+function draw() {
+  requestAnimationFrame(draw);
+  if (accidentConfirmed || goalReached) {
+    renderer.render(scene, camera);
+    return;
+  }
+    const dt = Math.min(clock.getDelta(), 0.05);
+  simulationElapsed += dt;
+  const playerRoadPosition = roadCoordinates(car.position.x, car.position.z);
+  if (playerRoadPosition.alongZ <= finishZ && Math.abs(playerRoadPosition.lateral) < roadHalfWidth) {
+    finishCourse();
+    renderer.render(scene, camera);
+    return;
+  }
+  for (let index = oncomingCars.length - 1; index >= 0; index--) {
+    const vehicle = oncomingCars[index];
+    vehicle.userData.alongZ += vehicle.userData.travelSpeed * dt;
+    vehicle.position.copy(roadSidePoint(vehicle.userData.alongZ, vehicle.userData.laneOffset));
+    vehicle.position.y = vehicle.userData.worldY;
+    vehicle.rotation.y = roadYaw(vehicle.userData.alongZ);
+    const vehicleRoadPosition = roadCoordinates(vehicle.position.x, vehicle.position.z);
+    const playerHalfWidth = 900 * car.scale.x / 2;
+    const playerHalfLength = 2000 * car.scale.z / 2;
+    if (Math.abs(vehicleRoadPosition.lateral - playerRoadPosition.lateral) <= vehicle.userData.halfWidth + playerHalfWidth
+      && Math.abs(vehicleRoadPosition.alongZ - playerRoadPosition.alongZ) <= vehicle.userData.halfLength + playerHalfLength) {
+      confirmAccident();
+      renderer.render(scene, camera);
+      return;
+    }
+    if (vehicle.userData.alongZ > roadHalfLength + 1000 || vehicle.userData.alongZ > playerRoadPosition.alongZ + 18000) {
+      scene.remove(vehicle);
+      oncomingCars.splice(index, 1);
+    }
+  }
+  // Qキーでブレーキをかけ、後進中は赤ランプを点灯します。
+  const braking = keys.KeyQ;
+  const reverseLamp = driveMode === 'reverse' && speed < -1;
+  for (const lamp of rearLamps) {
+    lamp.material.emissive.setHex(braking || reverseLamp ? 0xff0000 : 0x000000);
+    lamp.material.color.setHex(braking || reverseLamp ? 0xff2525 : 0x4d0808);
+  }
+  signalElapsed += dt;
+  const signalLit = activeSignal !== null && Math.floor(signalElapsed / 0.45) % 2 === 0;
+  for (const [side, lamps] of Object.entries(signalLamps)) {
+    for (const lamp of lamps) {
+      const on = side === activeSignal && signalLit;
+      lamp.material.emissive.setHex(on ? 0xff9d00 : 0x000000);
+      lamp.material.color.setHex(on ? 0xffb21c : 0x5a3200);
+    }
+  }
+  // 前輪駆動として、前輪が路肩を越えた側の駆動力と操舵を弱めます。
+  car.updateMatrixWorld(true);
+  let frontWheelOffRoad = false;
+  let frontWheelOffSide = 0;
+  const frontWheelPosition = new THREE.Vector3();
+  for (const wheel of wheels) {
+    if (wheel.position.z <= 0) continue;
+    wheel.getWorldPosition(frontWheelPosition);
+    const wheelRoadPosition = roadCoordinates(frontWheelPosition.x, frontWheelPosition.z);
+    const outsideSide = Math.abs(wheelRoadPosition.lateral) > roadHalfWidth;
+    const outsideEnd = Math.abs(wheelRoadPosition.alongZ) > roadHalfLength;
+    if (outsideSide || outsideEnd) {
+      frontWheelOffRoad = true;
+      if (outsideSide) frontWheelOffSide = Math.sign(wheelRoadPosition.lateral);
+    }
+  }
+  // Wキーでアクセルを踏み、Sキーで切り替えたギアに応じて加速します。
+  currentSpeedValue.textContent = `${Math.abs(speed * 0.0036).toFixed(1)} km/h`;
+  cockpitSpeed.textContent = `${Math.abs(speed * 0.0036).toFixed(0)}`;
+  const speedMultiplier = Number(speedControl.value);
+  const frontDriveGrip = frontWheelOffRoad ? 0.28 : 1;
+  const maxSpeed = 11111.11 * speedMultiplier;
+  if (keys.KeyW && !keys.KeyQ && driveMode === 'forward') speed = Math.min(speed + 1800 * speedMultiplier * frontDriveGrip * dt, maxSpeed);
+  else if (keys.KeyW && !keys.KeyQ && driveMode === 'reverse') speed = Math.max(speed - 1800 * speedMultiplier * frontDriveGrip * dt, -1000 * speedMultiplier);
+  else if (keys.KeyQ) speed = Math.abs(speed) < 1100 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 1100 * speedMultiplier * dt;
+  else speed *= Math.pow(0.985, dt * 60);
+  recordSpeedSample();
+  const steering = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
+  steeringWheel.style.transform = `translateX(-50%) rotate(${steering * 18}deg)`;
+  cockpitOverlay.style.setProperty('--cockpit-shift', `${-Math.sin(firstPersonView ? firstPersonLookYaw : 0) * Math.min(240, window.innerWidth * 0.12)}px`);
+  if (steering !== 0) {
+    let turnAmount = steering * 0.9 * dt * (Math.abs(speed) > 5 ? Math.sign(speed) : 1);
+    if (frontWheelOffSide !== 0) {
+      const roadPosition = roadCoordinates(car.position.x, car.position.z);
+      const lateralSteerDirection = Math.sign(steering * (Math.cos(car.rotation.y) * roadPosition.sideX - Math.sin(car.rotation.y) * roadPosition.sideZ));
+      if (lateralSteerDirection === frontWheelOffSide) turnAmount *= 0.25;
+    }
+    movementYaw += turnAmount;
+    car.rotation.y += turnAmount;
+  }
+  // 各タイヤが道路面に掛かっているか調べ、支えを失ったタイヤ側へ車体を傾けます。
+  car.updateMatrixWorld(true);
+  let supportedLeft = 0;
+  let supportedRight = 0;
+  let supportedFront = 0;
+  let supportedRear = 0;
+  const wheelPosition = new THREE.Vector3();
+  for (const wheel of wheels) {
+    wheel.getWorldPosition(wheelPosition);
+    const wheelRoadPosition = roadCoordinates(wheelPosition.x, wheelPosition.z);
+    const hasRoad = Math.abs(wheelRoadPosition.lateral) <= roadHalfWidth && Math.abs(wheelRoadPosition.alongZ) <= roadHalfLength;
+    if (!hasRoad) continue;
+    if (wheel.position.x < 0) supportedLeft++; else supportedRight++;
+    if (wheel.position.z > 0) supportedFront++; else supportedRear++;
+  }
+  const supportedWheels = supportedLeft + supportedRight;
+  const carRoadPosition = roadCoordinates(car.position.x, car.position.z);
+  const carHalfWidth = 900 * car.scale.x / 2;
+  if (Math.abs(carRoadPosition.lateral) >= roadHalfWidth + carHalfWidth / 2) {
+    falling = true;
+    fallDirection = Math.sign(carRoadPosition.lateral);
+    for (const key in keys) keys[key] = false;
+  }
+  if (supportedWheels === 0) falling = true;
+  let targetRoll = (supportedRight - supportedLeft) * 0.16;
+  let targetPitch = (supportedRear - supportedFront) * 0.16;
+  if (supportedWheels === 0) {
+    const carRoadPosition = roadCoordinates(car.position.x, car.position.z);
+    targetRoll = Math.abs(carRoadPosition.lateral) > roadHalfWidth ? Math.sign(carRoadPosition.lateral) * 0.55 : 0;
+    targetPitch = Math.abs(carRoadPosition.alongZ) > roadHalfLength ? -Math.sign(carRoadPosition.alongZ) * 0.55 : 0;
+  }
+  car.rotation.z += (targetRoll - car.rotation.z) * Math.min(1, dt * 2.5);
+  car.rotation.x += (targetPitch - car.rotation.x) * Math.min(1, dt * 2.5);
+  if (falling) {
+    if (fallDirection !== 0) {
+      const currentRoadPosition = roadCoordinates(car.position.x, car.position.z);
+      const slidingPosition = roadSidePoint(currentRoadPosition.alongZ, currentRoadPosition.lateral + fallDirection * 700 * dt);
+      car.position.x = slidingPosition.x;
+      car.position.z = slidingPosition.z;
+    }
+    if (supportedWheels === 0) {
+      fallSpeed += 1800 * dt;
+      car.position.y -= fallSpeed * dt;
+    } else {
+      fallSpeed = 0;
+    }
+    if (car.position.y < roadSurfaceY - 800) confirmAccident();
+  }
+  if (Math.abs(speed) > 5) {
+
+
+        car.position.x += Math.sin(movementYaw) * speed * dt;
+    car.position.z += Math.cos(movementYaw) * speed * dt;
+    for (const wheel of wheels) wheel.rotation.x += speed * dt / 180;
+  }
+  // ガードレール表示中は車体の外周がレールを越えない位置で止めます。
+  if (guardrailsVisible && !falling) {
+    const halfWidth = 900 * car.scale.x / 2;
+    const halfLength = 2000 * car.scale.z / 2;
+    const roadPosition = roadCoordinates(car.position.x, car.position.z);
+    const forwardX = Math.sin(car.rotation.y);
+    const forwardZ = Math.cos(car.rotation.y);
+    const rightX = Math.cos(car.rotation.y);
+    const rightZ = -Math.sin(car.rotation.y);
+    const extentAcross = Math.abs(forwardX * roadPosition.sideX + forwardZ * roadPosition.sideZ) * halfLength
+      + Math.abs(rightX * roadPosition.sideX + rightZ * roadPosition.sideZ) * halfWidth;
+    const extentAlong = Math.abs(forwardX * roadPosition.slope / roadPosition.scale + forwardZ / roadPosition.scale) * halfLength
+      + Math.abs(rightX * roadPosition.slope / roadPosition.scale + rightZ / roadPosition.scale) * halfWidth;
+    const maxLateral = roadHalfWidth + 120 - 48 - extentAcross;
+    const maxAlong = roadHalfLength - extentAlong - 40;
+    const stoppedLateral = THREE.Math.clamp(roadPosition.lateral, -maxLateral, maxLateral);
+    const stoppedAlong = THREE.Math.clamp(roadPosition.alongZ, -maxAlong, maxAlong);
+    if (stoppedLateral !== roadPosition.lateral || stoppedAlong !== roadPosition.alongZ) {
+      const safePosition = roadSidePoint(stoppedAlong, stoppedLateral);
+      car.position.x = safePosition.x;
+      car.position.z = safePosition.z;
+      speed = 0;
+    }
+  }
+
+  // 道路面がタイヤを支え、車体が路面を突き抜けないよう下側を止めます。
+  car.updateMatrixWorld(true);
+  let roadContactLift = 0;
+  for (const wheel of wheels) {
+    wheel.getWorldPosition(wheelPosition);
+    const wheelRoadPosition = roadCoordinates(wheelPosition.x, wheelPosition.z);
+    const hasRoad = Math.abs(wheelRoadPosition.lateral) <= roadHalfWidth && Math.abs(wheelRoadPosition.alongZ) <= roadHalfLength;
+    if (!hasRoad) continue;
+    const wheelBottom = wheelPosition.y - 180 * car.scale.y;
+    roadContactLift = Math.max(roadContactLift, roadSurfaceY - wheelBottom);
+  }
+  if (roadContactLift > 0) car.position.y += roadContactLift;
+
+  recordCurrentTrailPosition();
+  if (accidentConfirmed || goalReached) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // カメラの向きは車のハンドル操作から独立。ボタンで90度ずつ切り替えます。
+  if (firstPersonView) {
+    const cameraPosition = car.localToWorld(new THREE.Vector3(180, 590, 430));
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(car.quaternion);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(car.quaternion);
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion).applyAxisAngle(up, firstPersonLookYaw).applyAxisAngle(right, -firstPersonLookPitch);
+    camera.position.copy(cameraPosition);
+    camera.lookAt(cameraPosition.clone().addScaledVector(forward, 5000));
+  } else {
+    const cameraBehind = new THREE.Vector3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
+    const target = car.position.clone().add(new THREE.Vector3(0, 180, 0));
+    const cameraPosition = car.position.clone().addScaledVector(cameraBehind, 3200);
+    cameraPosition.y += 1900 - thirdPersonLookPitch * 2800;
+    camera.position.lerp(cameraPosition, 1 - Math.pow(0.001, dt));
+    camera.lookAt(target);
+  }
+  if (firstPersonView && cockpitVisible) {
+    for (const mesh of mirrorMeshes) mesh.visible = false;
+    const carWorldQuaternion = car.getWorldQuaternion(new THREE.Quaternion());
+    for (const view of mirrorViews) {
+      view.camera.position.copy(car.localToWorld(view.position.clone()));
+      const localRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, view.yaw, 0));
+      view.camera.quaternion.copy(carWorldQuaternion).multiply(localRotation);
+      renderer.setRenderTarget(view.target);
+      renderer.render(scene, view.camera);
+    }
+    renderer.setRenderTarget(null);
+  }
+  // 実物のミラーは一人称のときだけ車体に表示し、柱とハンドルは固定UIのままにします。
+  mirrorMeshes.forEach((mesh) => { mesh.visible = firstPersonView && cockpitVisible; });
+  renderer.render(scene, camera);
+}
+draw();
+
+// ウィンドウサイズ変更時にカメラと描画領域の比率を更新します。
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (!document.getElementById('trailResultOverlay').hidden) {
+    drawTrailResultMap();
+    drawSpeedChart();
+  }
+});
+  }
+}
+
+new Game().start();
+
+
+
+
+
+
+
+
