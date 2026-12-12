@@ -63,8 +63,8 @@
   .panelPage.active { display: flex; }
   /* 一人称視点専用のコックピット表示です。 */
   #cockpitOverlay { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #f4f6f8; font-family: sans-serif; transform: translateX(var(--cockpit-shift, 0px)); }
-  body.first-person #cockpitOverlay { display: block; }
-  #cockpitOverlay { display: none !important; }
+  body.first-person #cockpitOverlay { display: none !important; }
+  /* 一人称カメラに追従していた画面内装は表示しません。 */
   body.cockpit-hidden #cockpitOverlay { display: none; }
   .cockpitPillar { position: absolute; top: -3%; width: 15%; height: 82%; background: linear-gradient(90deg, #111820 0%, #303941 55%, #151b21 100%); filter: drop-shadow(0 0 10px #0009); }
   .cockpitPillar.left { left: -2%; clip-path: polygon(0 0, 58% 0, 100% 100%, 0 88%); }
@@ -75,13 +75,13 @@
   .speedGauge::before { content: ''; position: absolute; inset: 8px; border: 2px solid #9ca8af; border-radius: 50%; opacity: .7; }
   #cockpitSpeed { position: relative; font-size: clamp(22px, 3vw, 34px); font-weight: 700; font-variant-numeric: tabular-nums; }
   .gaugeUnit { position: relative; color: #bac4ca; font-size: 11px; letter-spacing: 1px; }
-  .steeringWheel { position: absolute; left: 62%; bottom: -7%; width: clamp(150px, 23vw, 270px); aspect-ratio: 1; transform: translateX(-50%); border: clamp(12px, 1.6vw, 20px) solid #111519; border-radius: 50%; box-shadow: 0 0 0 4px #4c545a, inset 0 0 0 4px #555d63, 0 8px 20px #000b; }
+  .steeringWheel { position: absolute; left: 68%; bottom: -7%; width: clamp(150px, 23vw, 270px); aspect-ratio: 1; transform: translateX(-50%); border: clamp(12px, 1.6vw, 20px) solid #111519; border-radius: 50%; box-shadow: 0 0 0 4px #4c545a, inset 0 0 0 4px #555d63, 0 8px 20px #000b; }
   .steeringHub { position: absolute; left: 50%; top: 50%; width: 35%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #56616a, #20262b 65%); border: 3px solid #111519; }
   .steeringSpoke { position: absolute; left: 50%; top: 50%; width: 12%; height: 43%; transform-origin: 50% 0; background: linear-gradient(90deg, #161b1f, #535b61, #161b1f); }
   .steeringSpoke.center { transform: translateX(-50%); }
   .steeringSpoke.left { transform: rotate(125deg); }
   .steeringSpoke.right { transform: rotate(-125deg); }
-  @media (max-width: 600px) { .dashboard { height: 24%; } .cockpitPillar { width: 12%; } .steeringWheel { left: 64%; } .speedGauge { left: 38%; } }
+  @media (max-width: 600px) { .dashboard { height: 24%; } .cockpitPillar { width: 12%; } .steeringWheel { left: 70%; } .speedGauge { left: 38%; } }
 </style>
 </head>
 <body>
@@ -96,12 +96,7 @@
 <div id="accidentOverlay" hidden><span>事故確定</span></div>
 <div id="goalOverlay" hidden><span>事故回避</span></div>
 <div id="trailResultOverlay" hidden aria-hidden="true"><div id="trailResultCard"><div id="trailResultStats"><span>中央線を越えた回数: <strong id="centerLineCrossingCount">0</strong>回</span><span id="trailLegend"><span class="trailLegendItem"><i class="trailLegendSwatch right"></i>右側</span><span class="trailLegendItem"><i class="trailLegendSwatch left"></i>左側</span></span></div><canvas id="trailResultCanvas"></canvas><div id="speedChartTitle">速度の変化（km/h）</div><canvas id="speedChartCanvas"></canvas></div></div>
-<div id="cockpitOverlay" aria-hidden="true">
-  <div class="cockpitPillar left"></div><div class="cockpitPillar right"></div>
-  <div class="dashboard"><div class="dashTrim"></div></div>
-  <div class="speedGauge"><span id="cockpitSpeed">0</span><span class="gaugeUnit">km/h</span></div>
-  <div id="steeringWheel" class="steeringWheel"><div class="steeringSpoke center"></div><div class="steeringSpoke left"></div><div class="steeringSpoke right"></div><div class="steeringHub"></div></div>
-</div>
+<div id="cockpitOverlay" aria-hidden="true" hidden></div>
 <button id="controlsToggle" type="button" aria-controls="controls" aria-expanded="true">操作パネルを隠す</button>
 <!-- 速度倍率、カメラ視点、横切る車の出現間隔を調整するUIです。 -->
 <div id="controls">
