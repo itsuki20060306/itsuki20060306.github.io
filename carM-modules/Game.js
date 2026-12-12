@@ -693,13 +693,17 @@ for (const x of [-380, 380]) {
   for (const z of [-620, 650]) {
     const wheel = new THREE.Group();
     wheel.position.set(x, -130, z);
+    wheel.userData.isFront = z > 0;
+    const wheelSpin = new THREE.Group();
+    wheel.userData.spinGroup = wheelSpin;
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(180, 180, 130, 32), tireMaterial);
-        tire.rotation.z = Math.PI / 2;
+    tire.rotation.z = Math.PI / 2;
     tire.castShadow = true;
-    wheel.add(tire);
+    wheelSpin.add(tire);
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(92, 92, 136, 24), hubMaterial);
     hub.rotation.z = Math.PI / 2;
-    wheel.add(hub);
+    wheelSpin.add(hub);
+    wheel.add(wheelSpin);
     car.add(wheel);
     wheels.push(wheel);
   }
@@ -1221,6 +1225,10 @@ function draw() {
   const steering = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
   if (steeringWheel) steeringWheel.style.transform = `translateX(-50%) rotate(${steering * 18}deg)`;
   if (cockpitOverlay) cockpitOverlay.style.setProperty('--cockpit-shift', `${-Math.sin(firstPersonView ? firstPersonLookYaw : 0) * Math.min(240, window.innerWidth * 0.12)}px`);
+  const frontWheelSteerAngle = steering * 0.45;
+  for (const wheel of wheels) {
+    if (wheel.userData.isFront) wheel.rotation.y = frontWheelSteerAngle;
+  }
   if (steering !== 0) {
     let turnAmount = steering * 0.9 * dt * (Math.abs(speed) > 5 ? Math.sign(speed) : 1);
     if (frontWheelOffSide !== 0) {
@@ -1229,7 +1237,14 @@ function draw() {
       if (lateralSteerDirection === frontWheelOffSide) turnAmount *= 0.25;
     }
     movementYaw += turnAmount;
+    // 前輪車軸の中央を旋回支点にし、車体後部がその周りを回ります。
+    const frontAxlePivot = new THREE.Vector3(0, -130, 650);
+    car.updateMatrixWorld(true);
+    const pivotBeforeTurn = car.localToWorld(frontAxlePivot.clone());
     car.rotation.y += turnAmount;
+    car.updateMatrixWorld(true);
+    const pivotAfterTurn = car.localToWorld(frontAxlePivot.clone());
+    car.position.add(pivotBeforeTurn.sub(pivotAfterTurn));
   }
   // 各タイヤが道路面に掛かっているか調べ、支えを失ったタイヤ側へ車体を傾けます。
   car.updateMatrixWorld(true);
@@ -1284,7 +1299,7 @@ function draw() {
 
         car.position.x += Math.sin(movementYaw) * speed * dt;
     car.position.z += Math.cos(movementYaw) * speed * dt;
-    for (const wheel of wheels) wheel.rotation.x += speed * dt / 180;
+    for (const wheel of wheels) wheel.userData.spinGroup.rotation.x += speed * dt / 180;
   }
   // ガードレール表示中は車体の外周がレールを越えない位置で止めます。
   if (guardrailsVisible && !falling) {
