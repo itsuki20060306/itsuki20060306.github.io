@@ -349,7 +349,7 @@ function restoreTileTrailResultView() {
 // 道路の中心線を左右に振り、山あいを抜けるカーブを作ります。
 const roadHalfWidth = 2500;
 const roadHalfLength = 100000;
-const playerStartZ = roadHalfLength - 10000;
+const playerStartZ = 50000;
 const roadSurfaceY = -293;
 const roadCurveAmplitude = 8000;
 const roadCurveFrequency = 0.0001;
@@ -533,7 +533,32 @@ car.rotation.y = roadForwardYaw(playerStartZ);
 recordCurrentTrailPosition();
 // 操作車は山道のスタート地点に配置します。
 // 車体、屋根、タイヤを作成し、親グループにまとめます。
-const body = new THREE.Mesh(new THREE.BoxGeometry(900, 400, 2000), new THREE.MeshStandardMaterial({ color: 0xe74732, roughness: 0.55 }));
+const bodyShape = new THREE.Shape();
+bodyShape.moveTo(-300, -1000);
+bodyShape.quadraticCurveTo(-450, -1000, -450, -850);
+bodyShape.lineTo(-450, -820);
+bodyShape.quadraticCurveTo(-300, -820, -300, -620);
+bodyShape.quadraticCurveTo(-300, -420, -450, -420);
+bodyShape.lineTo(-450, 430);
+bodyShape.quadraticCurveTo(-300, 430, -300, 650);
+bodyShape.quadraticCurveTo(-300, 870, -450, 870);
+bodyShape.lineTo(-450, 850);
+bodyShape.quadraticCurveTo(-450, 1000, -300, 1000);
+bodyShape.lineTo(300, 1000);
+bodyShape.quadraticCurveTo(450, 1000, 450, 850);
+bodyShape.lineTo(450, 870);
+bodyShape.quadraticCurveTo(300, 870, 300, 650);
+bodyShape.quadraticCurveTo(300, 430, 450, 430);
+bodyShape.lineTo(450, -420);
+bodyShape.quadraticCurveTo(300, -420, 300, -620);
+bodyShape.quadraticCurveTo(300, -820, 450, -820);
+bodyShape.lineTo(450, -850);
+bodyShape.quadraticCurveTo(450, -1000, 300, -1000);
+bodyShape.closePath();
+const bodyGeometry = new THREE.ExtrudeGeometry(bodyShape, { depth: 180, bevelEnabled: true, bevelSegments: 3, steps: 1, bevelSize: 18, bevelThickness: 20, curveSegments: 10 });
+bodyGeometry.rotateX(Math.PI / 2);
+bodyGeometry.translate(0, 90, 0);
+const body = new THREE.Mesh(bodyGeometry, new THREE.MeshStandardMaterial({ color: 0xe74732, roughness: 0.55 }));
 body.position.y = -20;
 body.castShadow = true;
 body.receiveShadow = true;
@@ -573,10 +598,8 @@ for (const x of [-390, 390]) {
   }
 }
 
-const roof = new THREE.Mesh(new THREE.BoxGeometry(760, 330, 1050), new THREE.MeshStandardMaterial({ color: 0x383a3d, roughness: 0.65, metalness: 0 }));
-roof.position.set(0, 345, -120);
-roof.castShadow = true;
-car.add(roof);
+// 屋根ブロックは外し、キャビンと内装が外から見えるオープントップにします。
+
 // 室内の主要パーツは車体グループに固定します。
 const cabinGlass = new THREE.MeshStandardMaterial({ color: 0x8fc8dc, roughness: 0.15, metalness: 0.15, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
 const windshield = new THREE.Mesh(new THREE.PlaneGeometry(690, 300), cabinGlass);
@@ -592,39 +615,38 @@ const addCabinBar = (start, end, radius = 34) => {
   bar.castShadow = true; car.add(bar);
 };
 for (const side of [-1, 1]) {
-  addCabinBar([side * 350, 330, 420], [side * 300, 700, 250]);
-  addCabinBar([side * 350, 330, -600], [side * 300, 700, -500]);
-  addCabinBar([side * 390, 210, 430], [side * 390, 610, 430], 24);
+  addCabinBar([side * 350, 330, 420], [side * 300, 700, 250], 12);
+  addCabinBar([side * 350, 330, -600], [side * 300, 700, -500], 12);
 }
 const interiorMaterial = new THREE.MeshStandardMaterial({ color: 0x252b30, roughness: 0.82 });
-const dashboard = new THREE.Mesh(new THREE.BoxGeometry(780, 145, 350), interiorMaterial);
-dashboard.position.set(0, 245, 365); car.add(dashboard);
+const dashboard = new THREE.Mesh(new THREE.BoxGeometry(680, 65, 170), interiorMaterial);
+dashboard.position.set(0, 135, 350); car.add(dashboard);
 const seatMaterial = new THREE.MeshStandardMaterial({ color: 0x24272a, roughness: 0.9 });
 for (const x of [-220, 220]) {
-  const cushion = new THREE.Mesh(new THREE.BoxGeometry(330, 100, 390), seatMaterial);
-  cushion.position.set(x, 70, -100); car.add(cushion);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(330, 480, 100), seatMaterial);
-  back.position.set(x, 330, -330); back.rotation.x = -0.08; car.add(back);
+  const cushion = new THREE.Mesh(new THREE.BoxGeometry(280, 75, 330), seatMaterial);
+  cushion.position.set(x, 55, -430); car.add(cushion);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(250, 300, 90), seatMaterial);
+  back.position.set(x, 265, -650); back.rotation.x = -0.08; car.add(back);
 }
-const steeringWheel3D = new THREE.Mesh(new THREE.TorusGeometry(155, 20, 12, 40), new THREE.MeshStandardMaterial({ color: 0x111519, roughness: 0.55 }));
+const steeringWheel3D = new THREE.Mesh(new THREE.TorusGeometry(72, 11, 12, 40), new THREE.MeshStandardMaterial({ color: 0x111519, roughness: 0.55 }));
 steeringWheel3D.position.set(220, 410, 260); car.add(steeringWheel3D);
-const steeringHub3D = new THREE.Mesh(new THREE.CylinderGeometry(40, 40, 48, 16), new THREE.MeshStandardMaterial({ color: 0x525b62, metalness: 0.35, roughness: 0.5 }));
+const steeringHub3D = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 36, 16), new THREE.MeshStandardMaterial({ color: 0x525b62, metalness: 0.35, roughness: 0.5 }));
 steeringHub3D.rotation.x = Math.PI / 2; steeringHub3D.position.set(220, 410, 260); car.add(steeringHub3D);
 for (const angle of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
-  const spoke = new THREE.Mesh(new THREE.BoxGeometry(13, 145, 14), interiorMaterial);
-  spoke.position.set(220 + Math.sin(angle) * 72, 410 + Math.cos(angle) * 72, 260);
+  const spoke = new THREE.Mesh(new THREE.BoxGeometry(8, 72, 10), interiorMaterial);
+  spoke.position.set(220 + Math.sin(angle) * 34, 410 + Math.cos(angle) * 34, 260);
   spoke.rotation.z = -angle; car.add(spoke);
 }
-const consoleBlock = new THREE.Mesh(new THREE.BoxGeometry(190, 120, 560), interiorMaterial);
-consoleBlock.position.set(-35, 115, -30); car.add(consoleBlock);
+const consoleBlock = new THREE.Mesh(new THREE.BoxGeometry(145, 75, 430), interiorMaterial);
+consoleBlock.position.set(-35, 75, -30); car.add(consoleBlock);
 const gearStick = new THREE.Mesh(new THREE.CylinderGeometry(15, 22, 175, 12), new THREE.MeshStandardMaterial({ color: 0x777e83, metalness: 0.7, roughness: 0.3 }));
-gearStick.position.set(-35, 260, 150); gearStick.rotation.x = -0.12; car.add(gearStick);
+gearStick.position.set(-35, 205, 140); gearStick.rotation.x = -0.12; car.add(gearStick);
 const updateCabinShiftLever = () => {
   const leverAngle = { parking: -0.3, reverse: -0.15, neutral: 0.02, forward: 0.2 }[driveMode] || 0;
   gearStick.rotation.x = leverAngle;
 };
 const gearKnob = new THREE.Mesh(new THREE.SphereGeometry(42, 16, 12), new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 0.35 }));
-gearKnob.position.set(-35, 350, 140); car.add(gearKnob);
+gearKnob.position.set(-35, 295, 130); car.add(gearKnob);
 const gearLabelCanvas = document.createElement('canvas');
 gearLabelCanvas.width = 256; gearLabelCanvas.height = 64;
 const gearLabelContext = gearLabelCanvas.getContext('2d');
@@ -632,7 +654,7 @@ gearLabelContext.fillStyle = '#111820'; gearLabelContext.fillRect(0, 0, 256, 64)
 gearLabelContext.fillStyle = '#f2f4f5'; gearLabelContext.font = 'bold 34px sans-serif'; gearLabelContext.textAlign = 'center'; gearLabelContext.textBaseline = 'middle';
 gearLabelContext.fillText('P   R   N   D', 128, 32);
 const gearLabel = new THREE.Mesh(new THREE.PlaneGeometry(170, 44), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gearLabelCanvas), side: THREE.DoubleSide }));
-gearLabel.rotation.x = -Math.PI / 2; gearLabel.position.set(-35, 178, 150); car.add(gearLabel);
+gearLabel.rotation.x = -Math.PI / 2; gearLabel.position.set(-35, 138, 145); car.add(gearLabel);
 // タイヤのグループを保存し、走行時に回転させます。
 const wheels = [];
 const tireMaterial = new THREE.MeshStandardMaterial({ color: 0x202124, roughness: 0.9 });
@@ -675,7 +697,7 @@ function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targe
   mirrorMeshes.push(frame, glass);
   if (isExterior) {
   const sign = Math.sign(x);
-  const stemStart = new THREE.Vector3(sign * 430, 430, z + 30);
+  const stemStart = new THREE.Vector3(sign * 360, 430, z + 10);
   const stemEnd = new THREE.Vector3(x, y - 25, z);
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(18, 24, stemStart.distanceTo(stemEnd), 10), mirrorFrameMaterial);
   stem.position.copy(stemStart).add(stemEnd).multiplyScalar(0.5);
@@ -687,8 +709,8 @@ function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targe
   mirrorViews.push({ camera: mirrorCamera, target, position: new THREE.Vector3(x, y, z - 20), yaw });
 }
 addRearViewMirror(180, 700, 280, 360, 100, 0, 384, 128);
-addRearViewMirror(-590, 500, 480, 250, 145, 0.52, 256, 128, true);
-addRearViewMirror(590, 500, 480, 250, 145, -0.52, 256, 128, true);
+addRearViewMirror(-430, 540, 340, 190, 110, 0.52, 256, 128, true);
+addRearViewMirror(430, 540, 340, 190, 110, -0.52, 256, 128, true);
 
 // 車の前後左右が分かるよう、車体の周囲に方角マークを表示します。
 // 車の周囲に方角を示すラベルを描画して取り付けます。
@@ -800,11 +822,11 @@ let falling = false;
 let fallSpeed = 0;
 let fallDirection = 0;
 let movementYaw = car.rotation.y;
-let cameraYaw = 0;
+let cameraYaw = roadYaw(playerStartZ);
 let firstPersonView = false;
 let cockpitVisible = true;
 let firstPersonLookYaw = 0;
-let firstPersonLookPitch = 0;
+let firstPersonLookPitch = -0.18;
 let thirdPersonLookPitch = 0;
 let isDraggingView = false;
 let previousPointerX = 0;
@@ -856,6 +878,7 @@ function resetCarPosition() {
   fallSpeed = 0;
   fallDirection = 0;
   movementYaw = roadForwardYaw(playerStartZ);
+  cameraYaw = roadYaw(playerStartZ);
   for (const key in keys) keys[key] = false;
 }
 // UI部品を取得し、スライダーやボタンの操作をゲーム状態へ反映します。
@@ -1278,7 +1301,7 @@ function draw() {
 
   // カメラの向きは車のハンドル操作から独立。ボタンで90度ずつ切り替えます。
   if (firstPersonView) {
-    const cameraPosition = car.localToWorld(new THREE.Vector3(180, 590, 430));
+    const cameraPosition = car.localToWorld(new THREE.Vector3(180, 470, -200));
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(car.quaternion);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(car.quaternion);
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion).applyAxisAngle(up, firstPersonLookYaw).applyAxisAngle(right, -firstPersonLookPitch);
@@ -1325,6 +1348,17 @@ window.addEventListener('resize', () => {
 }
 
 new Game().start();
+
+
+
+
+
+
+
+
+
+
+
 
 
 
