@@ -577,11 +577,67 @@ const roof = new THREE.Mesh(new THREE.BoxGeometry(760, 330, 1050), new THREE.Mes
 roof.position.set(0, 345, -120);
 roof.castShadow = true;
 car.add(roof);
+// 室内の主要パーツは車体グループに固定します。
+const cabinGlass = new THREE.MeshStandardMaterial({ color: 0x8fc8dc, roughness: 0.15, metalness: 0.15, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+const windshield = new THREE.Mesh(new THREE.PlaneGeometry(690, 300), cabinGlass);
+windshield.position.set(0, 535, 420); car.add(windshield);
+const rearWindow = new THREE.Mesh(new THREE.PlaneGeometry(650, 250), cabinGlass);
+rearWindow.position.set(0, 535, -650); rearWindow.rotation.y = Math.PI; car.add(rearWindow);
+const pillarMaterial = new THREE.MeshStandardMaterial({ color: 0x252a2e, roughness: 0.65 });
+const addCabinBar = (start, end, radius = 34) => {
+  const a = new THREE.Vector3(...start), b = new THREE.Vector3(...end);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, a.distanceTo(b), 10), pillarMaterial);
+  bar.position.copy(a).add(b).multiplyScalar(0.5);
+  bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+  bar.castShadow = true; car.add(bar);
+};
+for (const side of [-1, 1]) {
+  addCabinBar([side * 350, 330, 420], [side * 300, 700, 250]);
+  addCabinBar([side * 350, 330, -600], [side * 300, 700, -500]);
+  addCabinBar([side * 390, 210, 430], [side * 390, 610, 430], 24);
+}
+const interiorMaterial = new THREE.MeshStandardMaterial({ color: 0x252b30, roughness: 0.82 });
+const dashboard = new THREE.Mesh(new THREE.BoxGeometry(780, 145, 350), interiorMaterial);
+dashboard.position.set(0, 245, 365); car.add(dashboard);
+const seatMaterial = new THREE.MeshStandardMaterial({ color: 0x24272a, roughness: 0.9 });
+for (const x of [-220, 220]) {
+  const cushion = new THREE.Mesh(new THREE.BoxGeometry(330, 100, 390), seatMaterial);
+  cushion.position.set(x, 70, -100); car.add(cushion);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(330, 480, 100), seatMaterial);
+  back.position.set(x, 330, -330); back.rotation.x = -0.08; car.add(back);
+}
+const steeringWheel3D = new THREE.Mesh(new THREE.TorusGeometry(155, 20, 12, 40), new THREE.MeshStandardMaterial({ color: 0x111519, roughness: 0.55 }));
+steeringWheel3D.position.set(220, 410, 260); car.add(steeringWheel3D);
+const steeringHub3D = new THREE.Mesh(new THREE.CylinderGeometry(40, 40, 48, 16), new THREE.MeshStandardMaterial({ color: 0x525b62, metalness: 0.35, roughness: 0.5 }));
+steeringHub3D.rotation.x = Math.PI / 2; steeringHub3D.position.set(220, 410, 260); car.add(steeringHub3D);
+for (const angle of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
+  const spoke = new THREE.Mesh(new THREE.BoxGeometry(13, 145, 14), interiorMaterial);
+  spoke.position.set(220 + Math.sin(angle) * 72, 410 + Math.cos(angle) * 72, 260);
+  spoke.rotation.z = -angle; car.add(spoke);
+}
+const consoleBlock = new THREE.Mesh(new THREE.BoxGeometry(190, 120, 560), interiorMaterial);
+consoleBlock.position.set(-35, 115, -30); car.add(consoleBlock);
+const gearStick = new THREE.Mesh(new THREE.CylinderGeometry(15, 22, 175, 12), new THREE.MeshStandardMaterial({ color: 0x777e83, metalness: 0.7, roughness: 0.3 }));
+gearStick.position.set(-35, 260, 150); gearStick.rotation.x = -0.12; car.add(gearStick);
+const updateCabinShiftLever = () => {
+  const leverAngle = { parking: -0.3, reverse: -0.15, neutral: 0.02, forward: 0.2 }[driveMode] || 0;
+  gearStick.rotation.x = leverAngle;
+};
+const gearKnob = new THREE.Mesh(new THREE.SphereGeometry(42, 16, 12), new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 0.35 }));
+gearKnob.position.set(-35, 350, 140); car.add(gearKnob);
+const gearLabelCanvas = document.createElement('canvas');
+gearLabelCanvas.width = 256; gearLabelCanvas.height = 64;
+const gearLabelContext = gearLabelCanvas.getContext('2d');
+gearLabelContext.fillStyle = '#111820'; gearLabelContext.fillRect(0, 0, 256, 64);
+gearLabelContext.fillStyle = '#f2f4f5'; gearLabelContext.font = 'bold 34px sans-serif'; gearLabelContext.textAlign = 'center'; gearLabelContext.textBaseline = 'middle';
+gearLabelContext.fillText('P   R   N   D', 128, 32);
+const gearLabel = new THREE.Mesh(new THREE.PlaneGeometry(170, 44), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gearLabelCanvas), side: THREE.DoubleSide }));
+gearLabel.rotation.x = -Math.PI / 2; gearLabel.position.set(-35, 178, 150); car.add(gearLabel);
 // タイヤのグループを保存し、走行時に回転させます。
 const wheels = [];
 const tireMaterial = new THREE.MeshStandardMaterial({ color: 0x202124, roughness: 0.9 });
 const hubMaterial = new THREE.MeshStandardMaterial({ color: 0xc8cbd0, metalness: 0.65, roughness: 0.3 });
-for (const x of [-520, 520]) {
+for (const x of [-380, 380]) {
   for (const z of [-620, 650]) {
     const wheel = new THREE.Group();
     wheel.position.set(x, -130, z);
@@ -600,8 +656,9 @@ for (const x of [-520, 520]) {
 // 後方・斜め後方を映すミラー用カメラと、車体に取り付ける鏡面を作ります。
 const mirrorViews = [];
 const mirrorMeshes = [];
+const exteriorMirrorMeshes = [];
 const mirrorFrameMaterial = new THREE.MeshStandardMaterial({ color: 0x20262c, roughness: 0.55, metalness: 0.25 });
-function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targetHeight = 128) {
+function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targetHeight = 128, isExterior = false) {
   const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 36, height + 36, 30), mirrorFrameMaterial);
   frame.position.set(x, y, z);
   frame.rotation.y = Math.PI;
@@ -616,12 +673,22 @@ function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targe
   glass.rotation.y = Math.PI;
   car.add(glass);
   mirrorMeshes.push(frame, glass);
+  if (isExterior) {
+  const sign = Math.sign(x);
+  const stemStart = new THREE.Vector3(sign * 430, 430, z + 30);
+  const stemEnd = new THREE.Vector3(x, y - 25, z);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(18, 24, stemStart.distanceTo(stemEnd), 10), mirrorFrameMaterial);
+  stem.position.copy(stemStart).add(stemEnd).multiplyScalar(0.5);
+  stem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), stemEnd.sub(stemStart).normalize());
+  car.add(stem);
+  exteriorMirrorMeshes.push(frame, glass, stem);
+}
   const mirrorCamera = new THREE.PerspectiveCamera(76, targetWidth / targetHeight, 10, 120000);
   mirrorViews.push({ camera: mirrorCamera, target, position: new THREE.Vector3(x, y, z - 20), yaw });
 }
-addRearViewMirror(180, 790, 1050, 420, 120, 0, 384, 128);
-addRearViewMirror(-1050, 560, 900, 300, 170, 0.48);
-addRearViewMirror(1050, 560, 900, 300, 170, -0.48);
+addRearViewMirror(180, 700, 280, 360, 100, 0, 384, 128);
+addRearViewMirror(-590, 500, 480, 250, 145, 0.52, 256, 128, true);
+addRearViewMirror(590, 500, 480, 250, 145, -0.52, 256, 128, true);
 
 // 車の前後左右が分かるよう、車体の周囲に方角マークを表示します。
 // 車の周囲に方角を示すラベルを描画して取り付けます。
@@ -673,6 +740,7 @@ window.addEventListener('keydown', (event) => {
     driveMode = driveModeSequence[(driveModeSequence.indexOf(driveMode) + 1) % driveModeSequence.length];
     if (driveMode === 'parking') speed = 0;
     updateDriveModeDisplay();
+    updateCabinShiftLever();
   }
   keys[event.key] = true;
   keys[event.code] = true;
@@ -783,6 +851,7 @@ function resetCarPosition() {
   recordSpeedSample(true);
   driveMode = 'forward';
   updateDriveModeDisplay();
+  updateCabinShiftLever();
   falling = false;
   fallSpeed = 0;
   fallDirection = 0;
@@ -1237,6 +1306,7 @@ function draw() {
   }
   // 実物のミラーは一人称のときだけ車体に表示し、柱とハンドルは固定UIのままにします。
   mirrorMeshes.forEach((mesh) => { mesh.visible = firstPersonView && cockpitVisible; });
+  exteriorMirrorMeshes.forEach((mesh) => { mesh.visible = true; });
   renderer.render(scene, camera);
 }
 draw();
@@ -1255,6 +1325,12 @@ window.addEventListener('resize', () => {
 }
 
 new Game().start();
+
+
+
+
+
+
 
 
 

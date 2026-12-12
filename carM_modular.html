@@ -64,6 +64,7 @@
   /* 一人称視点専用のコックピット表示です。 */
   #cockpitOverlay { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #f4f6f8; font-family: sans-serif; transform: translateX(var(--cockpit-shift, 0px)); }
   body.first-person #cockpitOverlay { display: block; }
+  #cockpitOverlay { display: none !important; }
   body.cockpit-hidden #cockpitOverlay { display: none; }
   .cockpitPillar { position: absolute; top: -3%; width: 15%; height: 82%; background: linear-gradient(90deg, #111820 0%, #303941 55%, #151b21 100%); filter: drop-shadow(0 0 10px #0009); }
   .cockpitPillar.left { left: -2%; clip-path: polygon(0 0, 58% 0, 100% 100%, 0 88%); }
@@ -144,6 +145,7 @@
 <script src="./carM-modules/Game.js"></script>
 </body>
 </html>
+
 
 
 
