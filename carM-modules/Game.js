@@ -82,8 +82,9 @@ function recordTrailSegment(fromX, fromZ, toX, toZ) {
       debugTrailGroup.add(tile);
       trailTiles.set(key, tile);
     }
-    const sideDistance = roadCoordinates(x, z).lateral;
-    if (Math.abs(sideDistance) > 5) {
+    const pointOnRoad = roadCoordinates(x, z);
+    const sideDistance = pointOnRoad.lateral;
+    if (Math.abs(sideDistance) > 5 && !isInsideTurnout(pointOnRoad.alongZ, sideDistance)) {
       const roadSide = Math.sign(sideDistance);
       if (initialRoadSide === 0) initialRoadSide = roadSide;
       if (lastRoadSide !== 0 && roadSide !== lastRoadSide) {
@@ -350,6 +351,7 @@ function restoreTileTrailResultView() {
 const roadHalfWidth = 2500;
 const roadHalfLength = 100000;
 const playerStartZ = 50000;
+const finishZ = -roadHalfLength + 7000;
 const roadSurfaceY = -293;
 const roadCurveAmplitude = 8000;
 const roadCurveFrequency = 0.0001;
@@ -369,6 +371,40 @@ const roadYaw = (z) => road.yaw(z);
 const roadForwardYaw = (z) => road.forwardYaw(z);
 const roadSidePoint = (z, lateralOffset, heightAboveRoad = 0) => road.sidePoint(z, lateralOffset, heightAboveRoad);
 const roadCoordinates = (x, z) => road.coordinates(x, z);
+// 走行コースの1/4・3/4地点、山側に退避スペースを設けます。
+const turnoutSide = -1;
+const turnoutStations = [0.25, 0.75].map((fraction) => playerStartZ + (finishZ - playerStartZ) * fraction);
+const turnoutLongitudinalRadius = 6200;
+const turnoutLateralRadius = 2600;
+const turnoutCenterLateral = turnoutSide * (roadHalfWidth + 1400);
+function isInsideTurnout(alongZ, lateral) {
+  return turnoutStations.some((station) => {
+    const longitudinalRatio = (alongZ - station) / turnoutLongitudinalRadius;
+    const lateralRatio = (lateral - turnoutCenterLateral) / turnoutLateralRadius;
+    return longitudinalRatio * longitudinalRatio + lateralRatio * lateralRatio <= 1;
+  });
+}
+function turnoutCarveFactor(alongZ, lateral) {
+  let carve = 0;
+  for (const station of turnoutStations) {
+    const longitudinalRatio = (alongZ - station) / turnoutLongitudinalRadius;
+    const lateralRatio = (lateral - turnoutCenterLateral) / turnoutLateralRadius;
+    const radius = Math.sqrt(longitudinalRatio * longitudinalRatio + lateralRatio * lateralRatio);
+    let localCarve = 0;
+    if (radius <= 1) localCarve = 1;
+    else if (radius < 1.4) {
+      const t = (radius - 1) / 0.4;
+      localCarve = 1 - t * t * (3 - 2 * t);
+    }
+    carve = Math.max(carve, localCarve);
+  }
+  return carve;
+}
+function isOnDrivingSurface(x, z) {
+  const position = roadCoordinates(x, z);
+  return Math.abs(position.alongZ) <= roadHalfLength
+    && (Math.abs(position.lateral) <= roadHalfWidth || isInsideTurnout(position.alongZ, position.lateral));
+}
 // 山と崖を道路の両側に沿う、途切れのない地形として作ります。
 const mountainMaterial = new THREE.MeshStandardMaterial({ color: 0x626963, roughness: 1, side: THREE.DoubleSide });
 const cliffMaterial = new THREE.MeshStandardMaterial({ color: 0x77736b, roughness: 1, side: THREE.DoubleSide });
@@ -401,11 +437,13 @@ function addRoadsideTerrain(side, width, lateralSegments, material, heightAt) {
   terrain.castShadow = true;
   scene.add(terrain);
 }
-addRoadsideTerrain(1, 34000, 34, mountainMaterial, (distance, z) => {
+addRoadsideTerrain(-1, 34000, 34, mountainMaterial, (distance, z) => {
   const ridge = 8200 + 1300 * Math.sin(z * 0.000055) + 650 * Math.sin(z * 0.00013 + 1.7);
-  return ridge * (1 - Math.exp(-distance / 7200));
+  const mountainHeight = ridge * (1 - Math.exp(-distance / 7200));
+  const mountainLateral = -(roadHalfWidth + distance);
+  return mountainHeight * (1 - turnoutCarveFactor(z, mountainLateral));
 });
-addRoadsideTerrain(-1, 15000, 60, cliffMaterial, (distance, z) => {
+addRoadsideTerrain(1, 15000, 60, cliffMaterial, (distance, z) => {
   const cliffDepth = 14000 + 900 * Math.sin(z * 0.000045 + 0.8) + 450 * Math.sin(z * 0.00011);
   const t = Math.min(1, distance / 1200);
   const steepDrop = t * t * (3 - 2 * t);
@@ -437,6 +475,41 @@ const mountainRoad = new THREE.Mesh(roadGeometry, asphalt);
 mountainRoad.receiveShadow = true;
 scene.add(mountainRoad);
 
+// 道路の左側に、対向車とすれ違うための楕円形の退避スペースを作ります。
+const turnoutPavement = new THREE.MeshStandardMaterial({ color: 0x3b4045, roughness: 0.92, side: THREE.DoubleSide });
+const turnoutEdgeMaterial = new THREE.LineBasicMaterial({ color: 0xc5c8c4 });
+function addEllipticalTurnout(centerZ) {
+  const segments = 96;
+  const positions = [];
+  const indices = [];
+  const center = roadSidePoint(centerZ, turnoutCenterLateral, 4);
+  positions.push(center.x, center.y, center.z);
+  const edgePositions = [];
+  for (let index = 0; index < segments; index++) {
+    const angle = (Math.PI * 2 * index) / segments;
+    const z = centerZ + Math.cos(angle) * turnoutLongitudinalRadius;
+    const lateral = turnoutCenterLateral + Math.sin(angle) * turnoutLateralRadius;
+    const point = roadSidePoint(z, lateral, 4);
+    positions.push(point.x, point.y, point.z);
+    edgePositions.push(point.x, point.y + 3, point.z);
+    const next = ((index + 1) % segments) + 1;
+    indices.push(0, index + 1, next);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.addAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const pavement = new THREE.Mesh(geometry, turnoutPavement);
+  pavement.receiveShadow = true;
+  pavement.castShadow = false;
+  scene.add(pavement);
+  const edgeGeometry = new THREE.BufferGeometry();
+  edgeGeometry.addAttribute('position', new THREE.Float32BufferAttribute(edgePositions, 3));
+  const edge = new THREE.LineLoop(edgeGeometry, turnoutEdgeMaterial);
+  scene.add(edge);
+}
+turnoutStations.forEach(addEllipticalTurnout);
+
 // ガードレールと当たり判定をカーブに沿わせます。
 const guardrailMeshes = [];
 let guardrailsVisible = true;
@@ -452,16 +525,28 @@ function addGuardrailTube(points) {
 }
 for (const side of [-1, 1]) {
   const offset = side * (roadHalfWidth + 120);
-  const lowerRail = [];
-  const upperRail = [];
+  let lowerRail = [];
+  let upperRail = [];
+  const isTurnoutOpening = (z) => side === turnoutSide
+    && turnoutStations.some((station) => Math.abs(z - station) <= turnoutLongitudinalRadius + 1000);
+  const flushRailSections = () => {
+    if (lowerRail.length > 1) addGuardrailTube(lowerRail);
+    if (upperRail.length > 1) addGuardrailTube(upperRail);
+    lowerRail = [];
+    upperRail = [];
+  };
   for (let z = -roadHalfLength; z <= roadHalfLength; z += 1000) {
+    if (isTurnoutOpening(z)) {
+      flushRailSections();
+      continue;
+    }
     lowerRail.push(roadSidePoint(z, offset, 180));
     upperRail.push(roadSidePoint(z, offset, 360));
   }
-  addGuardrailTube(lowerRail);
-  addGuardrailTube(upperRail);
+  flushRailSections();
   const postGeometry = new THREE.BoxGeometry(90, 600, 90);
   for (let z = -98000; z <= 98000; z += 4000) {
+    if (isTurnoutOpening(z)) continue;
     const post = new THREE.Mesh(postGeometry, guardrailPostMaterial);
     post.position.copy(roadSidePoint(z, offset, 200));
     post.rotation.y = roadYaw(z);
@@ -470,6 +555,48 @@ for (const side of [-1, 1]) {
     guardrailMeshes.push(post);
   }
 }
+// 退避路の外側にもガードレールを沿わせ、入口と路面を塞がないようにします。
+function addTurnoutGuardrail(centerZ) {
+  const sampleCount = 32;
+  const lower = [];
+  const upper = [];
+  const postGeometry = new THREE.BoxGeometry(90, 600, 90);
+  for (let index = 0; index <= sampleCount; index++) {
+    const along = -turnoutLongitudinalRadius + (2 * turnoutLongitudinalRadius * index) / sampleCount;
+    const ratio = along / turnoutLongitudinalRadius;
+    const outerLateral = turnoutCenterLateral
+      + turnoutSide * (turnoutLateralRadius + 180) * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+    lower.push(roadSidePoint(centerZ + along, outerLateral, 180));
+    upper.push(roadSidePoint(centerZ + along, outerLateral, 360));
+    if (index % 4 === 0 && index < sampleCount) {
+      const post = new THREE.Mesh(postGeometry, guardrailPostMaterial);
+      post.position.copy(roadSidePoint(centerZ + along, outerLateral, 200));
+      post.rotation.y = roadYaw(centerZ + along);
+      post.castShadow = false;
+      scene.add(post);
+      guardrailMeshes.push(post);
+    }
+  }
+  addGuardrailTube(lower);
+  addGuardrailTube(upper);
+  for (const end of [-1, 1]) {
+    const endpointZ = centerZ + end * turnoutLongitudinalRadius;
+    const connectorZ = centerZ + end * (turnoutLongitudinalRadius + 1000);
+    const startLateral = turnoutCenterLateral;
+    const roadEdgeLateral = turnoutSide * (roadHalfWidth + 120);
+    addGuardrailTube([
+      roadSidePoint(endpointZ, startLateral, 180),
+      roadSidePoint((endpointZ + connectorZ) / 2, (startLateral + roadEdgeLateral) / 2, 180),
+      roadSidePoint(connectorZ, roadEdgeLateral, 180)
+    ]);
+    addGuardrailTube([
+      roadSidePoint(endpointZ, startLateral, 360),
+      roadSidePoint((endpointZ + connectorZ) / 2, (startLateral + roadEdgeLateral) / 2, 360),
+      roadSidePoint(connectorZ, roadEdgeLateral, 360)
+    ]);
+  }
+}
+turnoutStations.forEach(addTurnoutGuardrail);
 for (const endZ of [-roadHalfLength, roadHalfLength]) {
   const yaw = roadYaw(endZ);
   for (const height of [180, 360]) {
@@ -490,7 +617,6 @@ for (const endZ of [-roadHalfLength, roadHalfLength]) {
 }
 
 // 道路の奥にゴールテープとアーチを設置します。
-const finishZ = -roadHalfLength + 7000;
 const finishGold = new THREE.MeshStandardMaterial({ color: 0xffc928, metalness: 0.55, roughness: 0.3, emissive: 0x6b3d00 });
 const finishWhite = new THREE.MeshStandardMaterial({ color: 0xfff4ce, roughness: 0.45 });
 const finishPostGeometry = new THREE.BoxGeometry(180, 2600, 180);
@@ -731,7 +857,7 @@ function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targe
   mirrorMeshes.push(frame, glass);
   if (isExterior) {
   const sign = Math.sign(x);
-  const stemStart = new THREE.Vector3(sign * 280, 440, z + 10);
+  const stemStart = new THREE.Vector3(sign * 350, 420, z + 10);
   const stemEnd = new THREE.Vector3(x, y - 25, z);
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(18, 24, stemStart.distanceTo(stemEnd), 10), mirrorFrameMaterial);
   stem.position.copy(stemStart).add(stemEnd).multiplyScalar(0.5);
@@ -742,9 +868,9 @@ function addRearViewMirror(x, y, z, width, height, yaw, targetWidth = 256, targe
   const mirrorCamera = new THREE.PerspectiveCamera(76, targetWidth / targetHeight, 10, 120000);
   mirrorViews.push({ camera: mirrorCamera, target, position: new THREE.Vector3(x, y, z - 20), yaw });
 }
-addRearViewMirror(-150, 700, 280, 300, 100, 0, 384, 128);
-addRearViewMirror(-300, 540, 340, 170, 100, 0.52, 256, 128, true);
-addRearViewMirror(300, 540, 340, 170, 100, -0.52, 256, 128, true);
+addRearViewMirror(50, 700, 280, 260, 90, 0, 384, 128);
+addRearViewMirror(-430, 360, 340, 110, 70, 0.52, 256, 128, true);
+addRearViewMirror(430, 360, 340, 110, 70, -0.52, 256, 128, true);
 
 // 車の前後左右が分かるよう、車体の周囲に方角マークを表示します。
 // 車の周囲に方角を示すラベルを描画して取り付けます。
@@ -1204,7 +1330,7 @@ function draw() {
     if (wheel.position.z <= 0) continue;
     wheel.getWorldPosition(frontWheelPosition);
     const wheelRoadPosition = roadCoordinates(frontWheelPosition.x, frontWheelPosition.z);
-    const outsideSide = Math.abs(wheelRoadPosition.lateral) > roadHalfWidth;
+    const outsideSide = !isOnDrivingSurface(frontWheelPosition.x, frontWheelPosition.z);
     const outsideEnd = Math.abs(wheelRoadPosition.alongZ) > roadHalfLength;
     if (outsideSide || outsideEnd) {
       frontWheelOffRoad = true;
@@ -1237,13 +1363,13 @@ function draw() {
       if (lateralSteerDirection === frontWheelOffSide) turnAmount *= 0.25;
     }
     movementYaw += turnAmount;
-    // 前輪車軸の中央を旋回支点にし、車体後部がその周りを回ります。
-    const frontAxlePivot = new THREE.Vector3(0, -130, 650);
+    // 前輪で操舵し、後輪車軸の中央を基準に車体を旋回させます。
+    const rearAxlePivot = new THREE.Vector3(0, -130, -620);
     car.updateMatrixWorld(true);
-    const pivotBeforeTurn = car.localToWorld(frontAxlePivot.clone());
+    const pivotBeforeTurn = car.localToWorld(rearAxlePivot.clone());
     car.rotation.y += turnAmount;
     car.updateMatrixWorld(true);
-    const pivotAfterTurn = car.localToWorld(frontAxlePivot.clone());
+    const pivotAfterTurn = car.localToWorld(rearAxlePivot.clone());
     car.position.add(pivotBeforeTurn.sub(pivotAfterTurn));
   }
   // 各タイヤが道路面に掛かっているか調べ、支えを失ったタイヤ側へ車体を傾けます。
@@ -1256,7 +1382,7 @@ function draw() {
   for (const wheel of wheels) {
     wheel.getWorldPosition(wheelPosition);
     const wheelRoadPosition = roadCoordinates(wheelPosition.x, wheelPosition.z);
-    const hasRoad = Math.abs(wheelRoadPosition.lateral) <= roadHalfWidth && Math.abs(wheelRoadPosition.alongZ) <= roadHalfLength;
+    const hasRoad = isOnDrivingSurface(wheelPosition.x, wheelPosition.z);
     if (!hasRoad) continue;
     if (wheel.position.x < 0) supportedLeft++; else supportedRight++;
     if (wheel.position.z > 0) supportedFront++; else supportedRear++;
@@ -1264,7 +1390,8 @@ function draw() {
   const supportedWheels = supportedLeft + supportedRight;
   const carRoadPosition = roadCoordinates(car.position.x, car.position.z);
   const carHalfWidth = 900 * car.scale.x / 2;
-  if (Math.abs(carRoadPosition.lateral) >= roadHalfWidth + carHalfWidth / 2) {
+  const carOnTurnout = isInsideTurnout(carRoadPosition.alongZ, carRoadPosition.lateral);
+  if (!carOnTurnout && Math.abs(carRoadPosition.lateral) >= roadHalfWidth + carHalfWidth / 2) {
     falling = true;
     fallDirection = Math.sign(carRoadPosition.lateral);
     for (const key in keys) keys[key] = false;
@@ -1314,9 +1441,18 @@ function draw() {
       + Math.abs(rightX * roadPosition.sideX + rightZ * roadPosition.sideZ) * halfWidth;
     const extentAlong = Math.abs(forwardX * roadPosition.slope / roadPosition.scale + forwardZ / roadPosition.scale) * halfLength
       + Math.abs(rightX * roadPosition.slope / roadPosition.scale + rightZ / roadPosition.scale) * halfWidth;
+    const carOnTurnout = isInsideTurnout(roadPosition.alongZ, roadPosition.lateral);
     const maxLateral = roadHalfWidth + 120 - 48 - extentAcross;
+    let minLateral = -maxLateral;
+    if (carOnTurnout) {
+      const turnoutStation = turnoutStations.find((station) => Math.abs(roadPosition.alongZ - station) <= turnoutLongitudinalRadius);
+      const longitudinalRatio = (roadPosition.alongZ - turnoutStation) / turnoutLongitudinalRadius;
+      const outerLateral = turnoutCenterLateral
+        + turnoutSide * (turnoutLateralRadius + 180) * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
+      minLateral = outerLateral - turnoutSide * (extentAcross + 48);
+    }
     const maxAlong = roadHalfLength - extentAlong - 40;
-    const stoppedLateral = THREE.Math.clamp(roadPosition.lateral, -maxLateral, maxLateral);
+    const stoppedLateral = THREE.Math.clamp(roadPosition.lateral, minLateral, maxLateral);
     const stoppedAlong = THREE.Math.clamp(roadPosition.alongZ, -maxAlong, maxAlong);
     if (stoppedLateral !== roadPosition.lateral || stoppedAlong !== roadPosition.alongZ) {
       const safePosition = roadSidePoint(stoppedAlong, stoppedLateral);
@@ -1332,7 +1468,7 @@ function draw() {
   for (const wheel of wheels) {
     wheel.getWorldPosition(wheelPosition);
     const wheelRoadPosition = roadCoordinates(wheelPosition.x, wheelPosition.z);
-    const hasRoad = Math.abs(wheelRoadPosition.lateral) <= roadHalfWidth && Math.abs(wheelRoadPosition.alongZ) <= roadHalfLength;
+    const hasRoad = isOnDrivingSurface(wheelPosition.x, wheelPosition.z);
     if (!hasRoad) continue;
     const wheelBottom = wheelPosition.y - 180 * car.scale.y;
     roadContactLift = Math.max(roadContactLift, roadSurfaceY - wheelBottom);
