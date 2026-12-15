@@ -374,13 +374,13 @@ const roadCoordinates = (x, z) => road.coordinates(x, z);
 // 走行コースの1/4・3/4地点、山側に退避スペースを設けます。
 const turnoutSide = -1;
 const turnoutStations = [0.25, 0.75].map((fraction) => playerStartZ + (finishZ - playerStartZ) * fraction);
-const turnoutLongitudinalRadius = 6200;
-const turnoutLateralRadius = 2600;
-const turnoutCenterLateral = turnoutSide * (roadHalfWidth + 1400);
-function isInsideTurnout(alongZ, lateral) {
+const turnoutLongitudinalRadius = 8000;
+const turnoutLateralRadius = 3400;
+const turnoutCenterLateral = turnoutSide * (roadHalfWidth + 2000);
+function isInsideTurnout(alongZ, lateral, longitudinalMargin = 0, lateralMargin = 0) {
   return turnoutStations.some((station) => {
-    const longitudinalRatio = (alongZ - station) / turnoutLongitudinalRadius;
-    const lateralRatio = (lateral - turnoutCenterLateral) / turnoutLateralRadius;
+    const longitudinalRatio = (alongZ - station) / (turnoutLongitudinalRadius + longitudinalMargin);
+    const lateralRatio = (lateral - turnoutCenterLateral) / (turnoutLateralRadius + lateralMargin);
     return longitudinalRatio * longitudinalRatio + lateralRatio * lateralRatio <= 1;
   });
 }
@@ -391,9 +391,9 @@ function turnoutCarveFactor(alongZ, lateral) {
     const lateralRatio = (lateral - turnoutCenterLateral) / turnoutLateralRadius;
     const radius = Math.sqrt(longitudinalRatio * longitudinalRatio + lateralRatio * lateralRatio);
     let localCarve = 0;
-    if (radius <= 1) localCarve = 1;
-    else if (radius < 1.4) {
-      const t = (radius - 1) / 0.4;
+    if (radius <= 1.55) localCarve = 1;
+    else if (radius < 1.95) {
+      const t = (radius - 1.55) / 0.4;
       localCarve = 1 - t * t * (3 - 2 * t);
     }
     carve = Math.max(carve, localCarve);
@@ -565,12 +565,12 @@ function addTurnoutGuardrail(centerZ) {
     const along = -turnoutLongitudinalRadius + (2 * turnoutLongitudinalRadius * index) / sampleCount;
     const ratio = along / turnoutLongitudinalRadius;
     const outerLateral = turnoutCenterLateral
-      + turnoutSide * (turnoutLateralRadius + 180) * Math.sqrt(Math.max(0, 1 - ratio * ratio));
-    lower.push(roadSidePoint(centerZ + along, outerLateral, 180));
-    upper.push(roadSidePoint(centerZ + along, outerLateral, 360));
+      + turnoutSide * (turnoutLateralRadius + 300) * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+    lower.push(roadSidePoint(centerZ + along, outerLateral, 230));
+    upper.push(roadSidePoint(centerZ + along, outerLateral, 460));
     if (index % 4 === 0 && index < sampleCount) {
       const post = new THREE.Mesh(postGeometry, guardrailPostMaterial);
-      post.position.copy(roadSidePoint(centerZ + along, outerLateral, 200));
+      post.position.copy(roadSidePoint(centerZ + along, outerLateral, 300));
       post.rotation.y = roadYaw(centerZ + along);
       post.castShadow = false;
       scene.add(post);
@@ -1390,7 +1390,7 @@ function draw() {
   const supportedWheels = supportedLeft + supportedRight;
   const carRoadPosition = roadCoordinates(car.position.x, car.position.z);
   const carHalfWidth = 900 * car.scale.x / 2;
-  const carOnTurnout = isInsideTurnout(carRoadPosition.alongZ, carRoadPosition.lateral);
+    const carOnTurnout = isInsideTurnout(carRoadPosition.alongZ, carRoadPosition.lateral, carHalfWidth, carHalfWidth);
   if (!carOnTurnout && Math.abs(carRoadPosition.lateral) >= roadHalfWidth + carHalfWidth / 2) {
     falling = true;
     fallDirection = Math.sign(carRoadPosition.lateral);
@@ -1441,14 +1441,14 @@ function draw() {
       + Math.abs(rightX * roadPosition.sideX + rightZ * roadPosition.sideZ) * halfWidth;
     const extentAlong = Math.abs(forwardX * roadPosition.slope / roadPosition.scale + forwardZ / roadPosition.scale) * halfLength
       + Math.abs(rightX * roadPosition.slope / roadPosition.scale + rightZ / roadPosition.scale) * halfWidth;
-    const carOnTurnout = isInsideTurnout(roadPosition.alongZ, roadPosition.lateral);
+    const carOnTurnout = isInsideTurnout(roadPosition.alongZ, roadPosition.lateral, extentAlong, extentAcross);
     const maxLateral = roadHalfWidth + 120 - 48 - extentAcross;
     let minLateral = -maxLateral;
     if (carOnTurnout) {
-      const turnoutStation = turnoutStations.find((station) => Math.abs(roadPosition.alongZ - station) <= turnoutLongitudinalRadius);
+      const turnoutStation = turnoutStations.find((station) => Math.abs(roadPosition.alongZ - station) <= turnoutLongitudinalRadius + extentAlong);
       const longitudinalRatio = (roadPosition.alongZ - turnoutStation) / turnoutLongitudinalRadius;
       const outerLateral = turnoutCenterLateral
-        + turnoutSide * (turnoutLateralRadius + 180) * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
+      + turnoutSide * (turnoutLateralRadius + 300) * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
       minLateral = outerLateral - turnoutSide * (extentAcross + 48);
     }
     const maxAlong = roadHalfLength - extentAlong - 40;
