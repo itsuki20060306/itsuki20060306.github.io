@@ -1338,12 +1338,17 @@ function draw() {
   car.updateMatrixWorld(true);
   let frontWheelOffRoad = false;
   let frontWheelOffSide = 0;
+  let groundedFrontWheels = 0;
   const frontWheelPosition = new THREE.Vector3();
   for (const wheel of wheels) {
     if (wheel.position.z <= 0) continue;
     wheel.getWorldPosition(frontWheelPosition);
     const wheelRoadPosition = roadCoordinates(frontWheelPosition.x, frontWheelPosition.z);
-    const outsideSide = !isOnDrivingSurface(frontWheelPosition.x, frontWheelPosition.z);
+    const onSurface = isOnDrivingSurface(frontWheelPosition.x, frontWheelPosition.z);
+    const wheelBottom = frontWheelPosition.y - 180 * car.scale.y;
+    const hasDirectContact = onSurface && wheelBottom <= roadSurfaceY + 35;
+    if (hasDirectContact) groundedFrontWheels++;
+    const outsideSide = !onSurface;
     const outsideEnd = Math.abs(wheelRoadPosition.alongZ) > roadHalfLength;
     if (outsideSide || outsideEnd) {
       frontWheelOffRoad = true;
@@ -1354,10 +1359,11 @@ function draw() {
   currentSpeedValue.textContent = `${Math.abs(speed * 0.0036).toFixed(1)} km/h`;
   if (cockpitSpeed) cockpitSpeed.textContent = `${Math.abs(speed * 0.0036).toFixed(0)}`;
   const speedMultiplier = Number(speedControl.value);
-  const frontDriveGrip = frontWheelOffRoad ? 0.28 : 1;
+  const frontDriveGrip = (groundedFrontWheels / 2) * (frontWheelOffRoad ? 0.28 : 1);
+  const canDriveFromGround = groundedFrontWheels > 0 && !falling;
   const maxSpeed = 11111.11 * speedMultiplier;
-  if (keys.KeyW && !keys.KeyQ && driveMode === 'forward') speed = Math.min(speed + 1800 * speedMultiplier * frontDriveGrip * dt, maxSpeed);
-  else if (keys.KeyW && !keys.KeyQ && driveMode === 'reverse') speed = Math.max(speed - 1800 * speedMultiplier * frontDriveGrip * dt, -1000 * speedMultiplier);
+  if (keys.KeyW && canDriveFromGround && !keys.KeyQ && driveMode === 'forward') speed = Math.min(speed + 1800 * speedMultiplier * frontDriveGrip * dt, maxSpeed);
+  else if (keys.KeyW && canDriveFromGround && !keys.KeyQ && driveMode === 'reverse') speed = Math.max(speed - 1800 * speedMultiplier * frontDriveGrip * dt, -1000 * speedMultiplier);
   else if (keys.KeyQ) speed = Math.abs(speed) < 2200 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 2200 * speedMultiplier * dt;
   else speed *= Math.pow(0.985, dt * 60);
   recordSpeedSample();
@@ -1369,7 +1375,7 @@ function draw() {
     if (wheel.userData.isFront) wheel.rotation.y = frontWheelSteerAngle;
   }
   // 停車中は前輪だけが向きを変え、車体は走行速度があるときだけ旋回します。
-  if (steering !== 0 && Math.abs(speed) > 5) {
+  if (steering !== 0 && groundedFrontWheels > 0 && Math.abs(speed) > 5) {
     let turnAmount = steering * 0.9 * dt * Math.sign(speed);
     if (frontWheelOffSide !== 0) {
       const roadPosition = roadCoordinates(car.position.x, car.position.z);
@@ -1395,9 +1401,9 @@ function draw() {
   const wheelPosition = new THREE.Vector3();
   for (const wheel of wheels) {
     wheel.getWorldPosition(wheelPosition);
-    const wheelRoadPosition = roadCoordinates(wheelPosition.x, wheelPosition.z);
     const hasRoad = isOnDrivingSurface(wheelPosition.x, wheelPosition.z);
-    if (!hasRoad) continue;
+    const wheelBottom = wheelPosition.y - 180 * car.scale.y;
+    if (!hasRoad || wheelBottom > roadSurfaceY + 35) continue;
     if (wheel.position.x < 0) supportedLeft++; else supportedRight++;
     if (wheel.position.z > 0) supportedFront++; else supportedRear++;
   }
