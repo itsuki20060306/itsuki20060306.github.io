@@ -376,19 +376,20 @@ const turnoutSide = -1;
 const turnoutStations = [0.25, 0.75].map((fraction) => playerStartZ + (finishZ - playerStartZ) * fraction);
 const turnoutLongitudinalRadius = 8000;
 const turnoutLateralRadius = 3400;
-const turnoutCenterLateral = turnoutSide * (roadHalfWidth + 2000);
 function isInsideTurnout(alongZ, lateral, longitudinalMargin = 0, lateralMargin = 0) {
   return turnoutStations.some((station) => {
     const longitudinalRatio = (alongZ - station) / (turnoutLongitudinalRadius + longitudinalMargin);
-    const lateralRatio = (lateral - turnoutCenterLateral) / (turnoutLateralRadius + lateralMargin);
-    return longitudinalRatio * longitudinalRatio + lateralRatio * lateralRatio <= 1;
+    const turnoutWidth = turnoutLateralRadius * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
+    const sideDistance = turnoutSide * lateral;
+    return sideDistance >= roadHalfWidth - lateralMargin
+      && sideDistance <= roadHalfWidth + turnoutWidth + lateralMargin;
   });
 }
 function turnoutCarveFactor(alongZ, lateral) {
   let carve = 0;
   for (const station of turnoutStations) {
     const longitudinalRatio = (alongZ - station) / turnoutLongitudinalRadius;
-    const lateralRatio = (lateral - turnoutCenterLateral) / turnoutLateralRadius;
+    const lateralRatio = (turnoutSide * lateral - roadHalfWidth) / turnoutLateralRadius;
     const radius = Math.sqrt(longitudinalRatio * longitudinalRatio + lateralRatio * lateralRatio);
     let localCarve = 0;
     if (radius <= 1.55) localCarve = 1;
@@ -482,18 +483,22 @@ function addEllipticalTurnout(centerZ) {
   const segments = 96;
   const positions = [];
   const indices = [];
-  const center = roadSidePoint(centerZ, turnoutCenterLateral, 4);
-  positions.push(center.x, center.y, center.z);
   const edgePositions = [];
-  for (let index = 0; index < segments; index++) {
-    const angle = (Math.PI * 2 * index) / segments;
-    const z = centerZ + Math.cos(angle) * turnoutLongitudinalRadius;
-    const lateral = turnoutCenterLateral + Math.sin(angle) * turnoutLateralRadius;
-    const point = roadSidePoint(z, lateral, 4);
-    positions.push(point.x, point.y, point.z);
-    edgePositions.push(point.x, point.y + 3, point.z);
-    const next = ((index + 1) % segments) + 1;
-    indices.push(0, index + 1, next);
+  for (let index = 0; index <= segments; index++) {
+    const ratio = -1 + (2 * index) / segments;
+    const z = centerZ + ratio * turnoutLongitudinalRadius;
+    const turnoutWidth = turnoutLateralRadius * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+    const roadEdge = roadSidePoint(z, turnoutSide * roadHalfWidth, 4);
+    const outerEdge = roadSidePoint(z, turnoutSide * (roadHalfWidth + turnoutWidth), 4);
+    positions.push(roadEdge.x, roadEdge.y, roadEdge.z, outerEdge.x, outerEdge.y, outerEdge.z);
+    edgePositions.push(outerEdge.x, outerEdge.y + 3, outerEdge.z);
+    if (index < segments) {
+      const near = index * 2;
+      const far = near + 1;
+      const nextNear = near + 2;
+      const nextFar = near + 3;
+      indices.push(near, far, nextNear, far, nextFar, nextNear);
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.addAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -505,7 +510,7 @@ function addEllipticalTurnout(centerZ) {
   scene.add(pavement);
   const edgeGeometry = new THREE.BufferGeometry();
   edgeGeometry.addAttribute('position', new THREE.Float32BufferAttribute(edgePositions, 3));
-  const edge = new THREE.LineLoop(edgeGeometry, turnoutEdgeMaterial);
+  const edge = new THREE.Line(edgeGeometry, turnoutEdgeMaterial);
   scene.add(edge);
 }
 turnoutStations.forEach(addEllipticalTurnout);
@@ -564,8 +569,8 @@ function addTurnoutGuardrail(centerZ) {
   for (let index = 0; index <= sampleCount; index++) {
     const along = -turnoutLongitudinalRadius + (2 * turnoutLongitudinalRadius * index) / sampleCount;
     const ratio = along / turnoutLongitudinalRadius;
-    const outerLateral = turnoutCenterLateral
-      + turnoutSide * (turnoutLateralRadius + 300) * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+    const turnoutWidth = turnoutLateralRadius * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+    const outerLateral = turnoutSide * (roadHalfWidth + turnoutWidth + 300);
     lower.push(roadSidePoint(centerZ + along, outerLateral, 230));
     upper.push(roadSidePoint(centerZ + along, outerLateral, 460));
     if (index % 4 === 0 && index < sampleCount) {
@@ -582,7 +587,7 @@ function addTurnoutGuardrail(centerZ) {
   for (const end of [-1, 1]) {
     const endpointZ = centerZ + end * turnoutLongitudinalRadius;
     const connectorZ = centerZ + end * (turnoutLongitudinalRadius + 1000);
-    const startLateral = turnoutCenterLateral;
+    const startLateral = turnoutSide * (roadHalfWidth + 300);
     const roadEdgeLateral = turnoutSide * (roadHalfWidth + 120);
     addGuardrailTube([
       roadSidePoint(endpointZ, startLateral, 180),
@@ -1452,8 +1457,8 @@ function draw() {
     if (carOnTurnout) {
       const turnoutStation = turnoutStations.find((station) => Math.abs(roadPosition.alongZ - station) <= turnoutLongitudinalRadius + extentAlong);
       const longitudinalRatio = (roadPosition.alongZ - turnoutStation) / turnoutLongitudinalRadius;
-      const outerLateral = turnoutCenterLateral
-      + turnoutSide * (turnoutLateralRadius + 300) * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
+      const turnoutWidth = turnoutLateralRadius * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
+      const outerLateral = turnoutSide * (roadHalfWidth + turnoutWidth + 300);
       minLateral = outerLateral - turnoutSide * (extentAcross + 48);
     }
     const maxAlong = roadHalfLength - extentAlong - 40;
