@@ -910,7 +910,8 @@ addDirectionMark('S', 0, -1450);
 const keys = Object.create(null);
 let driveMode = 'forward';
 updateCabinShiftLever();
-const driveModeSequence = ['forward', 'parking', 'reverse', 'neutral'];
+const driveModeSequence = ['parking', 'reverse', 'neutral', 'forward', 'neutral', 'reverse'];
+let driveModeSequenceIndex = driveModeSequence.indexOf(driveMode);
 const driveModeDisplay = document.getElementById('driveModeDisplay');
 function updateDriveModeDisplay() {
   driveModeDisplay.querySelectorAll('.driveModeRow').forEach((row) => {
@@ -921,7 +922,8 @@ updateDriveModeDisplay();
 window.addEventListener('keydown', (event) => {
   if (['KeyW', 'KeyS', 'KeyA', 'KeyD'].includes(event.code)) event.preventDefault();
   if (event.code === 'KeyS' && !event.repeat) {
-    driveMode = driveModeSequence[(driveModeSequence.indexOf(driveMode) + 1) % driveModeSequence.length];
+    driveModeSequenceIndex = (driveModeSequenceIndex + 1) % driveModeSequence.length;
+    driveMode = driveModeSequence[driveModeSequenceIndex];
     if (driveMode === 'parking') speed = 0;
     updateDriveModeDisplay();
     updateCabinShiftLever();
@@ -1034,6 +1036,7 @@ function resetCarPosition() {
   speedHistory.length = 0;
   recordSpeedSample(true);
   driveMode = 'forward';
+  driveModeSequenceIndex = driveModeSequence.indexOf(driveMode);
   updateDriveModeDisplay();
   updateCabinShiftLever();
   falling = false;
@@ -1346,7 +1349,7 @@ function draw() {
   const maxSpeed = 11111.11 * speedMultiplier;
   if (keys.KeyW && !keys.KeyQ && driveMode === 'forward') speed = Math.min(speed + 1800 * speedMultiplier * frontDriveGrip * dt, maxSpeed);
   else if (keys.KeyW && !keys.KeyQ && driveMode === 'reverse') speed = Math.max(speed - 1800 * speedMultiplier * frontDriveGrip * dt, -1000 * speedMultiplier);
-  else if (keys.KeyQ) speed = Math.abs(speed) < 1100 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 1100 * speedMultiplier * dt;
+  else if (keys.KeyQ) speed = Math.abs(speed) < 2200 * speedMultiplier * dt ? 0 : speed - Math.sign(speed) * 2200 * speedMultiplier * dt;
   else speed *= Math.pow(0.985, dt * 60);
   recordSpeedSample();
   const steering = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
