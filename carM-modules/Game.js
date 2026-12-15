@@ -1356,8 +1356,9 @@ function draw() {
   for (const wheel of wheels) {
     if (wheel.userData.isFront) wheel.rotation.y = frontWheelSteerAngle;
   }
-  if (steering !== 0) {
-    let turnAmount = steering * 0.9 * dt * (Math.abs(speed) > 5 ? Math.sign(speed) : 1);
+  // 停車中は前輪だけが向きを変え、車体は走行速度があるときだけ旋回します。
+  if (steering !== 0 && Math.abs(speed) > 5) {
+    let turnAmount = steering * 0.9 * dt * Math.sign(speed);
     if (frontWheelOffSide !== 0) {
       const roadPosition = roadCoordinates(car.position.x, car.position.z);
       const lateralSteerDirection = Math.sign(steering * (Math.cos(car.rotation.y) * roadPosition.sideX - Math.sin(car.rotation.y) * roadPosition.sideZ));
