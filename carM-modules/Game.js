@@ -656,6 +656,8 @@ for (let z = -99000; z <= 99000; z += 1800) {
 // プレイヤーが操作する車を複数の部品で組み立てる親グループです。
 const car = new THREE.Group();
 scene.add(car);
+// 車体中央付近に重心を置き、傾斜時はこの点を軸に車体を回します。
+const centerOfGravityLocal = new THREE.Vector3(0, 120, 0);
 car.position.copy(roadSidePoint(playerStartZ, -roadHalfWidth * 0.5));
 car.position.y = 234;
 car.scale.setScalar(1.7);
@@ -990,6 +992,7 @@ recordSpeedSample(true);
 let falling = false;
 let fallSpeed = 0;
 let fallDirection = 0;
+let fallAlongDirection = 0;
 let movementYaw = car.rotation.y;
 let cameraYaw = roadYaw(playerStartZ);
 let firstPersonView = false;
@@ -1047,6 +1050,7 @@ function resetCarPosition() {
   falling = false;
   fallSpeed = 0;
   fallDirection = 0;
+  fallAlongDirection = 0;
   movementYaw = roadForwardYaw(playerStartZ);
   cameraYaw = roadYaw(playerStartZ);
   for (const key in keys) keys[key] = false;
@@ -1398,28 +1402,56 @@ function draw() {
     if (wheel.position.z > 0) supportedFront++; else supportedRear++;
   }
   const supportedWheels = supportedLeft + supportedRight;
-  const carRoadPosition = roadCoordinates(car.position.x, car.position.z);
+  const centerOfGravityWorld = car.localToWorld(centerOfGravityLocal.clone());
+  const carRoadPosition = roadCoordinates(centerOfGravityWorld.x, centerOfGravityWorld.z);
+  const localRightAcross = Math.cos(car.rotation.y) * carRoadPosition.sideX - Math.sin(car.rotation.y) * carRoadPosition.sideZ;
+  const localForwardAlong = (Math.sin(car.rotation.y) * carRoadPosition.slope + Math.cos(car.rotation.y)) / carRoadPosition.scale;
   const carHalfWidth = 900 * car.scale.x / 2;
-    const carOnTurnout = isInsideTurnout(carRoadPosition.alongZ, carRoadPosition.lateral, carHalfWidth, carHalfWidth);
+  const carOnTurnout = isInsideTurnout(carRoadPosition.alongZ, carRoadPosition.lateral, carHalfWidth, carHalfWidth);
   if (!carOnTurnout && Math.abs(carRoadPosition.lateral) >= roadHalfWidth + carHalfWidth / 2) {
     falling = true;
     fallDirection = Math.sign(carRoadPosition.lateral);
     for (const key in keys) keys[key] = false;
   }
-  if (supportedWheels === 0) falling = true;
-  let targetRoll = (supportedRight - supportedLeft) * 0.16;
-  let targetPitch = (supportedRear - supportedFront) * 0.16;
+  if (supportedWheels === 0 && !falling) {
+    falling = true;
+    fallDirection = Math.sign(carRoadPosition.lateral);
+    fallAlongDirection = Math.sign(carRoadPosition.alongZ);
+    for (const key in keys) keys[key] = false;
+  }
+  let targetRoll = (supportedRight - supportedLeft) * 0.25;
+  let targetPitch = (supportedRear - supportedFront) * 0.25;
   if (supportedWheels === 0) {
-    const carRoadPosition = roadCoordinates(car.position.x, car.position.z);
     targetRoll = Math.abs(carRoadPosition.lateral) > roadHalfWidth ? Math.sign(carRoadPosition.lateral) * 0.55 : 0;
     targetPitch = Math.abs(carRoadPosition.alongZ) > roadHalfLength ? -Math.sign(carRoadPosition.alongZ) * 0.55 : 0;
   }
+  if (falling) {
+    if (fallDirection !== 0) targetRoll = -fallDirection * Math.sign(localRightAcross) * 0.8;
+    if (fallAlongDirection !== 0) targetPitch = fallAlongDirection * Math.sign(localForwardAlong) * 0.8;
+  }
+  const centerOfGravityBeforeTilt = car.localToWorld(centerOfGravityLocal.clone());
   car.rotation.z += (targetRoll - car.rotation.z) * Math.min(1, dt * 2.5);
   car.rotation.x += (targetPitch - car.rotation.x) * Math.min(1, dt * 2.5);
+  car.updateMatrixWorld(true);
+  const centerOfGravityAfterTilt = car.localToWorld(centerOfGravityLocal.clone());
+  car.position.add(centerOfGravityBeforeTilt.sub(centerOfGravityAfterTilt));
+  const rolloverLimit = 0.48;
+  if (!falling && Math.max(Math.abs(car.rotation.z), Math.abs(car.rotation.x)) >= rolloverLimit) {
+    falling = true;
+    if (Math.abs(car.rotation.z) >= Math.abs(car.rotation.x)) fallDirection = Math.sign(-car.rotation.z * localRightAcross);
+    else fallAlongDirection = Math.sign(car.rotation.x * localForwardAlong);
+    for (const key in keys) keys[key] = false;
+  }
   if (falling) {
     if (fallDirection !== 0) {
       const currentRoadPosition = roadCoordinates(car.position.x, car.position.z);
       const slidingPosition = roadSidePoint(currentRoadPosition.alongZ, currentRoadPosition.lateral + fallDirection * 700 * dt);
+      car.position.x = slidingPosition.x;
+      car.position.z = slidingPosition.z;
+    }
+    if (fallAlongDirection !== 0) {
+      const currentRoadPosition = roadCoordinates(car.position.x, car.position.z);
+      const slidingPosition = roadSidePoint(currentRoadPosition.alongZ + fallAlongDirection * 700 * dt, currentRoadPosition.lateral);
       car.position.x = slidingPosition.x;
       car.position.z = slidingPosition.z;
     }
