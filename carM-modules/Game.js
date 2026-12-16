@@ -376,6 +376,7 @@ const turnoutSide = -1;
 const turnoutStations = [0.25, 0.75].map((fraction) => playerStartZ + (finishZ - playerStartZ) * fraction);
 const turnoutLongitudinalRadius = 8000;
 const turnoutLateralRadius = 3400;
+const turnoutGuardrailClearance = 348; // レール中心の張り出し300とパイプ半径48
 function isInsideTurnout(alongZ, lateral, longitudinalMargin = 0, lateralMargin = 0) {
   return turnoutStations.some((station) => {
     const longitudinalRatio = (alongZ - station) / (turnoutLongitudinalRadius + longitudinalMargin);
@@ -383,6 +384,16 @@ function isInsideTurnout(alongZ, lateral, longitudinalMargin = 0, lateralMargin 
     const sideDistance = turnoutSide * lateral;
     return sideDistance >= roadHalfWidth - lateralMargin
       && sideDistance <= roadHalfWidth + turnoutWidth + lateralMargin;
+  });
+}
+// 退避路の外周レール判定は道路側へ余白を広げず、車体中心が道路端を越えた後だけ有効にします。
+function isInsideTurnoutOuterGuardrail(alongZ, lateral, longitudinalMargin = 0, lateralMargin = 0) {
+  const sideDistance = turnoutSide * lateral;
+  if (sideDistance < roadHalfWidth) return false;
+  return turnoutStations.some((station) => {
+    const longitudinalRatio = (alongZ - station) / (turnoutLongitudinalRadius + longitudinalMargin);
+    const turnoutWidth = turnoutLateralRadius * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
+    return sideDistance <= roadHalfWidth + turnoutWidth + lateralMargin;
   });
 }
 function turnoutCarveFactor(alongZ, lateral) {
@@ -1413,7 +1424,17 @@ function draw() {
   const localRightAcross = Math.cos(car.rotation.y) * carRoadPosition.sideX - Math.sin(car.rotation.y) * carRoadPosition.sideZ;
   const localForwardAlong = (Math.sin(car.rotation.y) * carRoadPosition.slope + Math.cos(car.rotation.y)) / carRoadPosition.scale;
   const carHalfWidth = 900 * car.scale.x / 2;
-  const carOnTurnout = isInsideTurnout(carRoadPosition.alongZ, carRoadPosition.lateral, carHalfWidth, carHalfWidth);
+  const carHalfLength = 2000 * car.scale.z / 2;
+  const localForwardAcross = Math.sin(car.rotation.y) * carRoadPosition.sideX + Math.cos(car.rotation.y) * carRoadPosition.sideZ;
+  const localRightAlong = (Math.cos(car.rotation.y) * carRoadPosition.slope - Math.sin(car.rotation.y)) / carRoadPosition.scale;
+  const extentAcross = Math.abs(localForwardAcross) * carHalfLength + Math.abs(localRightAcross) * carHalfWidth;
+  const extentAlong = Math.abs(localForwardAlong) * carHalfLength + Math.abs(localRightAlong) * carHalfWidth;
+  const carOnTurnout = isInsideTurnout(
+    carRoadPosition.alongZ,
+    carRoadPosition.lateral,
+    extentAlong,
+    extentAcross + turnoutGuardrailClearance
+  );
   if (!carOnTurnout && Math.abs(carRoadPosition.lateral) >= roadHalfWidth + carHalfWidth / 2) {
     falling = true;
     fallDirection = Math.sign(carRoadPosition.lateral);
@@ -1489,7 +1510,12 @@ function draw() {
       + Math.abs(rightX * roadPosition.sideX + rightZ * roadPosition.sideZ) * halfWidth;
     const extentAlong = Math.abs(forwardX * roadPosition.slope / roadPosition.scale + forwardZ / roadPosition.scale) * halfLength
       + Math.abs(rightX * roadPosition.slope / roadPosition.scale + rightZ / roadPosition.scale) * halfWidth;
-    const carOnTurnout = isInsideTurnout(roadPosition.alongZ, roadPosition.lateral, extentAlong, extentAcross);
+    const carOnTurnout = isInsideTurnoutOuterGuardrail(
+      roadPosition.alongZ,
+      roadPosition.lateral,
+      extentAlong,
+      extentAcross + turnoutGuardrailClearance
+    );
     const maxLateral = roadHalfWidth + 120 - 48 - extentAcross;
     let minLateral = -maxLateral;
     if (carOnTurnout) {
