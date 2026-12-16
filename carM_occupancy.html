@@ -4,7 +4,7 @@
 <!-- ページの文字コードや表示領域など、文書全体の基本設定です。 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>山道を運転しよう - 道路占有率</title>
+<title>山道を運転しよう - 右前タイヤ位置</title>
 <!-- 3D表示を作るThree.jsライブラリを読み込みます。 -->
 <script src="three.js"></script>
 <!-- 画面全体と操作パネルの見た目・配置を指定します。 -->
@@ -100,7 +100,7 @@
 </div>
 <div id="accidentOverlay" hidden><div id="accidentRedTint"></div><span id="accidentStatusText">事故確定</span></div>
 <div id="goalOverlay" hidden><span>事故回避</span></div>
-<div id="trailResultOverlay" hidden aria-hidden="true"><div id="trailResultCard"><div id="trailResultStats"><span>道路占有率: <strong id="roadOccupancyRate">0.0</strong>%（車体が通った区画 ÷ 走行区間の道路面積）</span><span id="trailLegend"><span class="trailLegendItem"><i class="trailLegendSwatch right"></i>車体が通過した道路面</span></span></div><canvas id="trailResultCanvas"></canvas><div id="speedChartTitle">速度の変化（km/h）</div><canvas id="speedChartCanvas"></canvas></div></div>
+<div id="trailResultOverlay" hidden aria-hidden="true"><div id="trailResultCard"><div id="trailResultStats"><span>右前タイヤの平均位置: <strong id="averageRightFrontPosition">0.0</strong>%（左端0% → 右端100%）</span><span id="trailLegend"><span class="trailLegendItem"><i class="trailLegendSwatch right"></i>右前タイヤの走行跡</span></span></div><canvas id="trailResultCanvas"></canvas><div id="speedChartTitle">速度の変化（km/h）</div><canvas id="speedChartCanvas"></canvas></div></div>
 <div id="cockpitOverlay" aria-hidden="true" hidden></div>
 <button id="controlsToggle" type="button" aria-controls="controls" aria-expanded="true">操作パネルを隠す</button>
 <!-- 速度倍率、カメラ視点、横切る車の出現間隔を調整するUIです。 -->

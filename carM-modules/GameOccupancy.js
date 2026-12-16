@@ -60,11 +60,9 @@ const trailTileMaterial = new THREE.MeshBasicMaterial({ color: 0xff3535, side: T
 const trailTiles = new Map();
 const trailPathSamples = [];
 const trailTileSize = 10;
-const occupancyCellSize = 100;
-const occupiedRoadCells = new Set();
-let occupiedRoadMinAlong = Infinity;
-let occupiedRoadMaxAlong = -Infinity;
-let lastOccupancySample = null;
+let rightFrontLateralSum = 0;
+let rightFrontLateralSampleCount = 0;
+let lastRightFrontSampleAt = -Infinity;
 let lastTrailPosition = null;
 let trailResultSuccess = false;
 function recordTrailSegment(fromX, fromZ, toX, toZ) {
@@ -74,7 +72,6 @@ function recordTrailSegment(fromX, fromZ, toX, toZ) {
     const t = step / steps;
     const x = fromX + (toX - fromX) * t;
     const z = fromZ + (toZ - fromZ) * t;
-    recordRoadOccupancy(x, z);
     const tileX = Math.floor(x / trailTileSize);
     const tileZ = Math.floor(z / trailTileSize);
     const key = `${tileX},${tileZ}`;
@@ -90,63 +87,27 @@ function recordTrailSegment(fromX, fromZ, toX, toZ) {
   lastTrailPosition = { x: toX, z: toZ };
 }
 function recordCurrentTrailPosition() {
+  car.updateMatrixWorld(true);
+  const rightFrontTire = car.localToWorld(new THREE.Vector3(-380, -130, 650));
+  const now = performance.now();
+  if (!accidentPending && !accidentConfirmed && now - lastRightFrontSampleAt >= 100) {
+    const wheelRoadPosition = roadCoordinates(rightFrontTire.x, rightFrontTire.z);
+    rightFrontLateralSum += ((wheelRoadPosition.lateral + roadHalfWidth) / (roadHalfWidth * 2)) * 100;
+    rightFrontLateralSampleCount++;
+    lastRightFrontSampleAt = now;
+  }
   if (lastTrailPosition) {
-    recordTrailSegment(lastTrailPosition.x, lastTrailPosition.z, car.position.x, car.position.z);
+    recordTrailSegment(lastTrailPosition.x, lastTrailPosition.z, rightFrontTire.x, rightFrontTire.z);
   } else {
-    recordTrailSegment(car.position.x, car.position.z, car.position.x, car.position.z);
-  }
-}
-function recordRoadOccupancy(centerX, centerZ) {
-  const yaw = car.rotation.y;
-  if (lastOccupancySample) {
-    const distance = Math.hypot(centerX - lastOccupancySample.x, centerZ - lastOccupancySample.z);
-    const yawChange = Math.atan2(Math.sin(yaw - lastOccupancySample.yaw), Math.cos(yaw - lastOccupancySample.yaw));
-    if (distance < occupancyCellSize / 2 && Math.abs(yawChange) < 0.03) return;
-  }
-  lastOccupancySample = { x: centerX, z: centerZ, yaw };
-  const halfWidth = 900 * car.scale.x / 2;
-  const halfLength = 2000 * car.scale.z / 2;
-  const cornerPositions = [[-halfWidth, -halfLength], [halfWidth, -halfLength], [halfWidth, halfLength], [-halfWidth, halfLength]].map(([sideX, sideZ]) => {
-    const worldX = centerX + Math.cos(yaw) * sideX + Math.sin(yaw) * sideZ;
-    const worldZ = centerZ - Math.sin(yaw) * sideX + Math.cos(yaw) * sideZ;
-    return roadCoordinates(worldX, worldZ);
-  });
-  const minAlong = Math.max(-roadHalfLength, Math.min(...cornerPositions.map((point) => point.alongZ)));
-  const maxAlong = Math.min(roadHalfLength, Math.max(...cornerPositions.map((point) => point.alongZ)));
-  const minLateral = Math.max(-roadHalfWidth, Math.min(...cornerPositions.map((point) => point.lateral)));
-  const maxLateral = Math.min(roadHalfWidth, Math.max(...cornerPositions.map((point) => point.lateral)));
-  if (minAlong > maxAlong || minLateral > maxLateral) return;
-  occupiedRoadMinAlong = Math.min(occupiedRoadMinAlong, minAlong);
-  occupiedRoadMaxAlong = Math.max(occupiedRoadMaxAlong, maxAlong);
-  const firstAlongCell = Math.floor(minAlong / occupancyCellSize);
-  const lastAlongCell = Math.floor(maxAlong / occupancyCellSize);
-  const firstLateralCell = Math.floor((minLateral + roadHalfWidth) / occupancyCellSize);
-  const lastLateralCell = Math.floor((maxLateral + roadHalfWidth) / occupancyCellSize);
-  for (let alongCell = firstAlongCell; alongCell <= lastAlongCell; alongCell++) {
-    for (let lateralCell = firstLateralCell; lateralCell <= lastLateralCell; lateralCell++) {
-      const pointAlong = (alongCell + 0.5) * occupancyCellSize;
-      const pointLateral = -roadHalfWidth + (lateralCell + 0.5) * occupancyCellSize;
-      if (Math.abs(pointLateral) > roadHalfWidth || Math.abs(pointAlong) > roadHalfLength) continue;
-      let inside = false;
-      for (let index = 0, previous = cornerPositions.length - 1; index < cornerPositions.length; previous = index++) {
-        const currentPoint = cornerPositions[index];
-        const previousPoint = cornerPositions[previous];
-        const crosses = (currentPoint.lateral > pointLateral) !== (previousPoint.lateral > pointLateral)
-          && pointAlong < ((previousPoint.alongZ - currentPoint.alongZ) * (pointLateral - currentPoint.lateral))
-            / (previousPoint.lateral - currentPoint.lateral) + currentPoint.alongZ;
-        if (crosses) inside = !inside;
-      }
-      if (inside) occupiedRoadCells.add(`${alongCell},${lateralCell}`);
-    }
+    recordTrailSegment(rightFrontTire.x, rightFrontTire.z, rightFrontTire.x, rightFrontTire.z);
   }
 }
 function clearTrailTiles() {
   for (const tile of trailTiles.values()) debugTrailGroup.remove(tile);
   trailTiles.clear();
-  occupiedRoadCells.clear();
-  occupiedRoadMinAlong = Infinity;
-  occupiedRoadMaxAlong = -Infinity;
-  lastOccupancySample = null;
+  rightFrontLateralSum = 0;
+  rightFrontLateralSampleCount = 0;
+  lastRightFrontSampleAt = -Infinity;
   trailPathSamples.length = 0;
   lastTrailPosition = null;
 }
@@ -171,10 +132,10 @@ function drawTrailResultMap() {
   for (let y = 0; y <= height; y += 28) {
     context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke();
   }
-  const roadArea = Math.max(occupancyCellSize, occupiedRoadMaxAlong - occupiedRoadMinAlong) * roadHalfWidth * 2;
-  const occupiedArea = occupiedRoadCells.size * occupancyCellSize * occupancyCellSize;
-  const occupancyRate = Number.isFinite(occupiedRoadMinAlong) ? Math.min(100, occupiedArea / roadArea * 100) : 0;
-  document.getElementById('roadOccupancyRate').textContent = occupancyRate.toFixed(1);
+  const averageRightFrontPosition = rightFrontLateralSampleCount
+    ? rightFrontLateralSum / rightFrontLateralSampleCount
+    : 0;
+  document.getElementById('averageRightFrontPosition').textContent = averageRightFrontPosition.toFixed(1);
   const roadLeft = [];
   const roadRight = [];
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -199,6 +160,7 @@ function drawTrailResultMap() {
   });
   const roadLeftPoints = roadLeft.map((point) => project(point.x, point.z));
   const roadRightPoints = roadRight.map((point) => project(point.x, point.z));
+  const tireTrailPoints = Array.from(trailTiles.values(), (tile) => project(tile.position.x, tile.position.z));
   const pathPoints = trailPathSamples.map((sample) => ({ ...project(sample.x, sample.z), side: sample.side }));
   const resultColor = trailResultSuccess ? '#18a957' : '#e43232';
   context.lineCap = 'round';
@@ -223,22 +185,10 @@ function drawTrailResultMap() {
   context.strokeStyle = '#ffd43b';
   context.lineWidth = 5;
   context.stroke();
+  const tireTraceSize = Math.max(5, Math.min(9, Math.min(mapWidth, mapHeight) / 60));
   context.fillStyle = '#f36b45';
-  for (const key of occupiedRoadCells) {
-    const [alongCell, lateralCell] = key.split(',').map(Number);
-    const alongStart = alongCell * occupancyCellSize;
-    const alongEnd = alongStart + occupancyCellSize;
-    const lateralStart = -roadHalfWidth + lateralCell * occupancyCellSize;
-    const lateralEnd = Math.min(roadHalfWidth, lateralStart + occupancyCellSize);
-    const corners = [
-      roadSidePoint(alongStart, lateralStart), roadSidePoint(alongEnd, lateralStart),
-      roadSidePoint(alongEnd, lateralEnd), roadSidePoint(alongStart, lateralEnd)
-    ].map((point) => project(point.x, point.z));
-    context.beginPath();
-    context.moveTo(corners[0].x, corners[0].y);
-    for (let index = 1; index < corners.length; index++) context.lineTo(corners[index].x, corners[index].y);
-    context.closePath();
-    context.fill();
+  for (const point of tireTrailPoints) {
+    context.fillRect(point.x - tireTraceSize / 2, point.y - tireTraceSize / 2, tireTraceSize, tireTraceSize);
   }
   if (pathPoints.length) {
     for (const [point, fill, label] of [[pathPoints[0], '#34495e', 'S'], [pathPoints[pathPoints.length - 1], resultColor, 'E']]) {
