@@ -37,6 +37,11 @@
   #controls button.active { background: #d18a16; }
   #accidentOverlay { position: fixed; inset: 0; z-index: 14; display: grid; place-items: start center; padding-top: 1vh; box-sizing: border-box; pointer-events: none; background: transparent; }
   #accidentOverlay[hidden] { display: none; }
+  #accidentRedTint { display: none; position: absolute; inset: 0; background: rgba(150, 0, 0, .4); animation: accidentPulse .42s ease-in-out infinite alternate; }
+  #accidentOverlay.slow-motion { place-items: center; padding: 0; background: rgba(65, 0, 0, .48); }
+  #accidentOverlay.slow-motion #accidentRedTint { display: block; }
+  #accidentOverlay.slow-motion span { display: none; }
+  @keyframes accidentPulse { from { opacity: .55; } to { opacity: .9; } }
   #goalOverlay { position: fixed; inset: 0; z-index: 14; display: grid; place-items: start center; padding-top: 1vh; box-sizing: border-box; pointer-events: none; overflow: hidden; }
   #goalOverlay[hidden] { display: none; }
   #trailResultOverlay { position: fixed; inset: 0; z-index: 12; display: block; overflow-y: auto; overscroll-behavior: contain; padding: clamp(150px, 24vh, 260px) 16px 28px; box-sizing: border-box; pointer-events: auto; scrollbar-gutter: stable; }
@@ -93,7 +98,7 @@
   <div class="driveModeRow" data-mode="neutral">N<span class="driveModeDot"></span></div>
   <div class="driveModeRow" data-mode="forward">D<span class="driveModeDot"></span></div>
 </div>
-<div id="accidentOverlay" hidden><span>事故確定</span></div>
+<div id="accidentOverlay" hidden><div id="accidentRedTint"></div><span id="accidentStatusText">事故確定</span></div>
 <div id="goalOverlay" hidden><span>事故回避</span></div>
 <div id="trailResultOverlay" hidden aria-hidden="true"><div id="trailResultCard"><div id="trailResultStats"><span>中央線を越えた回数: <strong id="centerLineCrossingCount">0</strong>回</span><span id="trailLegend"><span class="trailLegendItem"><i class="trailLegendSwatch right"></i>右側</span><span class="trailLegendItem"><i class="trailLegendSwatch left"></i>左側</span></span></div><canvas id="trailResultCanvas"></canvas><div id="speedChartTitle">速度の変化（km/h）</div><canvas id="speedChartCanvas"></canvas></div></div>
 <div id="cockpitOverlay" aria-hidden="true" hidden></div>

@@ -14,6 +14,8 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 let accidentConfirmed = false;
+let accidentPending = false;
+let accidentStartedAt = 0;
 let goalReached = false;
 
 // 空と地面からの環境光、および影を作る太陽光を追加します。
@@ -387,13 +389,16 @@ function isInsideTurnout(alongZ, lateral, longitudinalMargin = 0, lateralMargin 
   });
 }
 // 退避路の外周レール判定は道路側へ余白を広げず、車体中心が道路端を越えた後だけ有効にします。
-function isInsideTurnoutOuterGuardrail(alongZ, lateral, longitudinalMargin = 0, lateralMargin = 0) {
+function isInsideTurnoutOuterGuardrail(alongZ, lateral, lateralMargin = 0) {
   const sideDistance = turnoutSide * lateral;
-  if (sideDistance < roadHalfWidth) return false;
   return turnoutStations.some((station) => {
-    const longitudinalRatio = (alongZ - station) / (turnoutLongitudinalRadius + longitudinalMargin);
+    // 本線レールを切っている退避路の開口部内だけ、車体幅分を内側へ広げます。
+    // 開口部の外まで判定を延ばさないことで、本線レールを退避路扱いしません。
+    if (Math.abs(alongZ - station) > turnoutLongitudinalRadius + 1000) return false;
+    const longitudinalRatio = (alongZ - station) / turnoutLongitudinalRadius;
     const turnoutWidth = turnoutLateralRadius * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
-    return sideDistance <= roadHalfWidth + turnoutWidth + lateralMargin;
+    return sideDistance >= roadHalfWidth - lateralMargin
+      && sideDistance <= roadHalfWidth + turnoutWidth + lateralMargin;
   });
 }
 function turnoutCarveFactor(alongZ, lateral) {
@@ -1042,6 +1047,8 @@ function resetCarPosition() {
   clearTrailTiles();
   trailTileMaterial.color.setHex(0xffb52e);
   accidentConfirmed = false;
+  accidentPending = false;
+  document.getElementById('accidentOverlay').classList.remove('slow-motion');
   document.getElementById('accidentOverlay').hidden = true;
   document.getElementById('goalOverlay').hidden = true;
   goalReached = false;
@@ -1285,26 +1292,51 @@ function finishCourse() {
   for (const key in keys) keys[key] = false;
   document.getElementById('goalOverlay').hidden = false;
 }
-function confirmAccident() {
+function finishAccidentSequence() {
+  accidentPending = false;
+  accidentConfirmed = true;
+  const overlay = document.getElementById('accidentOverlay');
+  overlay.hidden = true;
+  overlay.classList.remove('slow-motion');
+  showTileTrailResult(false);
+}
+function confirmAccident(vehicleCollision = false) {
+  if (accidentPending || accidentConfirmed) return;
   recordCurrentTrailPosition();
   recordSpeedSample(true);
+  for (const key in keys) keys[key] = false;
+  const overlay = document.getElementById('accidentOverlay');
+  const label = document.getElementById('accidentStatusText');
+  if (vehicleCollision) {
+    speed *= 0.35;
+    accidentPending = true;
+    accidentStartedAt = performance.now();
+    overlay.classList.add('slow-motion');
+    label.textContent = '';
+    overlay.hidden = false;
+    return;
+  }
+  speed = 0;
   showTileTrailResult(false);
   accidentConfirmed = true;
-  speed = 0;
-  for (const key in keys) keys[key] = false;
-  document.getElementById('accidentOverlay').hidden = false;
+  label.textContent = '事故確定';
+  overlay.hidden = false;
 }
 // 毎フレーム呼び出され、運転・路面判定・カメラを更新して描画します。
 function draw() {
   requestAnimationFrame(draw);
+  if (accidentPending) {
+    const now = performance.now();
+    if (now - accidentStartedAt >= 2000) finishAccidentSequence();
+  }
   if (accidentConfirmed || goalReached) {
     renderer.render(scene, camera);
     return;
   }
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const dt = Math.min(clock.getDelta(), 0.05) * (accidentPending ? 0.2 : 1);
   simulationElapsed += dt;
   const playerRoadPosition = roadCoordinates(car.position.x, car.position.z);
-  if (playerRoadPosition.alongZ <= finishZ && Math.abs(playerRoadPosition.lateral) < roadHalfWidth) {
+  if (!accidentPending && playerRoadPosition.alongZ <= finishZ && Math.abs(playerRoadPosition.lateral) < roadHalfWidth) {
     finishCourse();
     renderer.render(scene, camera);
     return;
@@ -1318,9 +1350,9 @@ function draw() {
     const vehicleRoadPosition = roadCoordinates(vehicle.position.x, vehicle.position.z);
     const playerHalfWidth = 900 * car.scale.x / 2;
     const playerHalfLength = 2000 * car.scale.z / 2;
-    if (Math.abs(vehicleRoadPosition.lateral - playerRoadPosition.lateral) <= vehicle.userData.halfWidth + playerHalfWidth
+    if (!accidentPending && Math.abs(vehicleRoadPosition.lateral - playerRoadPosition.lateral) <= vehicle.userData.halfWidth + playerHalfWidth
       && Math.abs(vehicleRoadPosition.alongZ - playerRoadPosition.alongZ) <= vehicle.userData.halfLength + playerHalfLength) {
-      confirmAccident();
+      confirmAccident(true);
       renderer.render(scene, camera);
       return;
     }
@@ -1513,13 +1545,12 @@ function draw() {
     const carOnTurnout = isInsideTurnoutOuterGuardrail(
       roadPosition.alongZ,
       roadPosition.lateral,
-      extentAlong,
       extentAcross + turnoutGuardrailClearance
     );
     const maxLateral = roadHalfWidth + 120 - 48 - extentAcross;
     let minLateral = -maxLateral;
     if (carOnTurnout) {
-      const turnoutStation = turnoutStations.find((station) => Math.abs(roadPosition.alongZ - station) <= turnoutLongitudinalRadius + extentAlong);
+      const turnoutStation = turnoutStations.find((station) => Math.abs(roadPosition.alongZ - station) <= turnoutLongitudinalRadius + 1000);
       const longitudinalRatio = (roadPosition.alongZ - turnoutStation) / turnoutLongitudinalRadius;
       const turnoutWidth = turnoutLateralRadius * Math.sqrt(Math.max(0, 1 - longitudinalRatio * longitudinalRatio));
       const outerLateral = turnoutSide * (roadHalfWidth + turnoutWidth + 300);
